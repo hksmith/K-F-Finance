@@ -4,6 +4,8 @@ import { useData, uid, API } from './store';
 const FIXED = ['Rent', 'Electricity', 'Water', 'Guard', 'Asbeza', 'Transport (Kal)', 'Transport (Fom)', 'Wifi'];
 const FI = { Rent: 'home', Electricity: 'bolt', Water: 'drop', Guard: 'shield', Asbeza: 'bag', 'Transport (Kal)': 'bus', 'Transport (Fom)': 'bus', Wifi: 'wifi', Groceries: 'bag' };
 const iconFor = k => FI[k] || (k.startsWith('Loan') ? 'receipt' : k.startsWith('Savings') ? 'bank' : 'target');
+const UNITS = ['kg', 'g', 'L', 'ml', 'pcs', 'pack', 'dozen', 'bottle', 'bag', 'birr'];
+const gt = g => (g.unit === 'birr' ? g.price : (g.qty || 1) * g.price); // item total: qty x price per unit, or a fixed birr amount
 const f = n => Math.round(n || 0).toLocaleString();
 const nowYM = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const idx = s => { const [y, m] = s.split('-'); return +y * 12 + +m; };
@@ -137,6 +139,7 @@ export default function App() {
   const [me, setMe] = useState(() => JSON.parse(localStorage.getItem('kf_me') || 'null'));
   const [tab, setTab] = useState('home');
   const [ym, setYm] = useState(nowYM());
+  const [whoSel, setWhoSel] = useState('mine');
   const [brk, setBrk] = useState(() => localStorage.getItem('kf_brk') !== '0');
   const toggleBrk = () => { localStorage.setItem('kf_brk', brk ? '0' : '1'); setBrk(!brk); };
   if (!me) return <Setup onDone={u => { localStorage.setItem('kf_me', JSON.stringify(u)); setMe(u); }} />;
@@ -155,7 +158,7 @@ export default function App() {
   const amt = (t, x) => m[fld(t)][x.id] ?? x.amount;
   const total = m.incomes.reduce((a, i) => a + i.amount, 0);
   const tithe = total * 0.1, net = total - tithe;
-  const groc = (m.groceries || []).reduce((a, i) => a + i.price, 0);
+  const groc = (m.groceries || []).reduce((a, i) => a + gt(i), 0);
   const saved = list('saving').reduce((a, s) => a + amt('saving', s), 0);
   const rows = [
     ...FIXED.map(k => [k, m.fixed[k] || 0]), ['Groceries', groc],
@@ -169,10 +172,11 @@ export default function App() {
   const past = Object.keys(docs.month || {}).filter(k => k < ym && docs.month[k].groceries?.length).sort();
   const hist = n => past.map(k => docs.month[k].groceries.find(g => g.name.toLowerCase() === n.toLowerCase())?.price).filter(p => p > 0).slice(-6);
   const tpl = list('grocerytpl');
-  const forecast = tpl.reduce((a, t) => a + (predict(hist(t.name)) || t.price), 0);
+  const forecast = tpl.reduce((a, t) => a + gt({ unit: t.unit, qty: t.qty, price: predict(hist(t.name)) || t.price }), 0);
   const upG = (id, p) => setM({ groceries: m.groceries.map(g => (g.id === id ? { ...g, ...p } : g)) });
   const other = me.role === 'Kal' ? 'Fom' : 'Kal';
-  const todos = list('todo').filter(t => t.to === me.role || t.by === me.role).sort((a, b) => !!a.done - !!b.done || (a.remindAt || 9e15) - (b.remindAt || 9e15));
+  const who = whoSel === 'mine' ? me.role : other;
+  const todos = list('todo').filter(t => t.to === who).sort((a, b) => !!a.done - !!b.done || (a.remindAt || 9e15) - (b.remindAt || 9e15));
   const tog = ({ id, ...d }) => put('todo', id, { ...d, done: !d.done });
   const TABS = [['home', 'home', 'Home'], ['income', 'wallet', 'Income'], ['costs', 'receipt', 'Costs'], ['plans', 'target', 'Plans'], ['todo', 'tasks', 'To-do']];
 
@@ -206,12 +210,19 @@ export default function App() {
     {tab === 'costs' && <>
       <Card title="Fixed costs">{FIXED.map(k => <Row ic={FI[k]} key={k}><span>{k}</span><Num v={m.fixed[k]} on={v => setM({ fixed: { ...m.fixed, [k]: v || 0 } })} /></Row>)}</Card>
       <Card title={`Monthly groceries · ${f(groc)} ETB`}>
-        {!m.groceries && <button className="wide" onClick={() => setM({ groceries: tpl.map(t => ({ id: uid(), name: t.name, price: hist(t.name).at(-1) ?? t.price, tpl: t.id, checked: false })) })}><I n="refresh" s={18} />Load usual items</button>}
-        {(m.groceries || []).map(g => <Row key={g.id} onDel={() => { setM({ groceries: m.groceries.filter(x => x.id !== g.id) }); if (g.tpl && confirm('Also remove from usual items?')) del('grocerytpl', g.tpl); }}>
-          <Ck on={g.checked} fn={() => upG(g.id, { checked: !g.checked })} />
-          <span className={g.checked ? 'done' : ''}>{g.name}</span><Num v={g.price} on={v => upG(g.id, { price: v || 0 })} /></Row>)}
-        <Form fields={[['name', 'Item'], ['price', 'Price', 'money'], ['_usual', 'Usual (every month)', 'checkbox']]}
-          onAdd={d => { let t; if (d._usual) { t = uid(); put('grocerytpl', t, { name: d.name, price: +d.price }); } setM({ groceries: [...(m.groceries || []), { id: uid(), name: d.name, price: +d.price, tpl: t, checked: false }] }); }} />
+        {!m.groceries && <button className="wide" onClick={() => setM({ groceries: tpl.map(t => ({ id: uid(), name: t.name, qty: t.qty || 1, unit: t.unit || 'pcs', price: hist(t.name).at(-1) ?? t.price, tpl: t.id, checked: false })) })}><I n="refresh" s={18} />Load usual items</button>}
+        {(m.groceries || []).map(g => <div key={g.id}>
+          <Row onDel={() => { setM({ groceries: m.groceries.filter(x => x.id !== g.id) }); if (g.tpl && confirm('Also remove from usual items?')) del('grocerytpl', g.tpl); }}>
+            <Ck on={g.checked} fn={() => upG(g.id, { checked: !g.checked })} />
+            <span className={g.checked ? 'done' : ''}>{g.name}<small>{g.unit === 'birr' ? 'Fixed amount' : `${g.qty || 1} ${g.unit || 'pcs'} × ${f(g.price)} ETB`}</small></span>
+            <b>{f(gt(g))}</b></Row>
+          <div className="gq">
+            {g.unit !== 'birr' && <Num v={g.qty ?? 1} ph="Qty" on={v => upG(g.id, { qty: v || 1 })} />}
+            <select value={g.unit || 'pcs'} onChange={e => upG(g.id, { unit: e.target.value })}>{UNITS.map(u => <option key={u}>{u}</option>)}</select>
+            <Num v={g.price} ph={g.unit === 'birr' ? 'Amount (ETB)' : 'Price per unit'} on={v => upG(g.id, { price: v || 0 })} />
+          </div></div>)}
+        <Form fields={[['name', 'Item'], ['_qty', 'Qty', 'number'], ['unit', '', 'select', UNITS], ['price', 'Price per unit (ETB)', 'money'], ['_usual', 'Usual (every month)', 'checkbox']]}
+          onAdd={d => { let t; const it = { name: d.name, qty: +d._qty || 1, unit: d.unit, price: +d.price }; if (d._usual) { t = uid(); put('grocerytpl', t, it); } setM({ groceries: [...(m.groceries || []), { id: uid(), ...it, tpl: t, checked: false }] }); }} />
       </Card>
       <Card title="Loans">
         {list('loan').map(l => { const k = idx(ym) - idx(l.start) + 1, on = k >= 1 && k <= l.months, fin = k > l.months, mp = l.total / l.months;
@@ -229,13 +240,14 @@ export default function App() {
           onAdd={d => put(t, uid(), { name: d.name, note: d._note, amount: +d.amount })} />
       </Card>)}
 
-    {tab === 'todo' && <Card title={`Daily checklist · ${me.role}`}>
+    {tab === 'todo' && <Card title="Daily checklist">
+      <div className="seg"><button className={whoSel === 'mine' ? 'on' : ''} onClick={() => setWhoSel('mine')}>My list</button><button className={whoSel === 'other' ? 'on' : ''} onClick={() => setWhoSel('other')}>{other}'s list</button></div>
       <button className="wide alt" onClick={() => enablePush(me.role)}><I n="bell" s={18} />Turn on reminders on this phone</button>
       {todos.map(t => <Row key={t.id} onDel={() => del('todo', t.id)}>
         <Ck on={!!t.done} fn={() => tog(t)} />
-        <span className={t.done ? 'done' : ''}>{t.text}<span>{t.by !== t.to && <em className="chip">{t.by} to {t.to}</em>}{t.remindAt && <em className="chip"><I n="clock" s={12} />{new Date(t.remindAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</em>}</span></span></Row>)}
-      <Form fields={[['text', 'What to do?'], ['to', '', 'select', [me.role, other]], ['_at', 'Remind me at', 'dt']]}
-        onAdd={d => put('todo', uid(), { text: d.text, by: me.role, to: d.to, remindAt: d._at ? new Date(d._at).getTime() : null, done: false })} />
+        <span className={t.done ? 'done' : ''}>{t.text}<span>{t.by !== t.to && <em className="chip">from {t.by}</em>}{t.remindAt && <em className="chip"><I n="clock" s={12} />{new Date(t.remindAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</em>}</span></span></Row>)}
+      <Form fields={[['text', whoSel === 'mine' ? 'What to do?' : `Add a task for ${other}`], ['_at', 'Remind at', 'dt']]}
+        onAdd={d => put('todo', uid(), { text: d.text, by: me.role, to: who, remindAt: d._at ? new Date(d._at).getTime() : null, done: false })} />
     </Card>}
 
     <nav>{TABS.map(([k, ic, n]) => <button key={k} aria-label={n} className={(tab === k ? 'on ' : '') + (k === 'costs' ? 'fab' : '')} onClick={() => setTab(k)}><I n={ic} s={k === 'costs' ? 26 : 22} />{k !== 'costs' && n}</button>)}</nav>

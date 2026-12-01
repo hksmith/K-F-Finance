@@ -74,3 +74,8 @@ nav .fab.on{box-shadow:0 0 0 6px #0c1826,0 0 0 9px #3d9bff55,0 8px 24px #3d9bffa
 /* no zooming: no double-tap zoom, and 16px fields so iPhones don't zoom on focus */
 html{touch-action:manipulation;-webkit-text-size-adjust:100%}
 input:not([type=checkbox]),select,button.fld{font-size:16px}
+
+.seg{display:flex;background:var(--card2);border:1px solid var(--line);border-radius:99px;padding:4px;margin-bottom:12px}
+.seg button{flex:1;background:none;color:var(--m);height:40px;padding:0}.seg button.on{background:var(--acc);color:#fff}
+.gq{display:flex;gap:8px;margin:0 0 12px 38px}.gq select{flex:1.2;min-width:0}
+.gq .n{flex:1;width:auto;min-width:0;text-align:left}
