@@ -117,8 +117,11 @@ export function engine(docs) {
   const active = (s, ym) => ym >= (s.start || '0000-01') && (!s.end || ym <= s.end);
   const income = (ym, m) => {
     const sal = salaries.filter(s => active(s, ym)).map(s => {
-      const dates = payDates(s, ym), per = atMonth(s, ym).amount;
-      return { ...s, dates, per, amt: m.sal[s.id] ?? per * dates.length, over: m.sal[s.id] != null, got: !!m.got[s.id] };
+      const dates = payDates(s, ym), { amount: per, since } = atMonth(s, ym), usual = per * dates.length;
+      // one-time changes this month only (e.g. health insurance -10%, a one-off top-up)
+      const adj = (m.adj?.[s.id] || []).map(a => ({ ...a, delta: a.unit === 'pct' ? usual * a.value / 100 : a.value }));
+      const amt = m.sal[s.id] ?? usual + sum(adj, a => a.delta);
+      return { ...s, dates, per, usual, adj, since, note: since && s.notes?.[since], amt, over: m.sal[s.id] != null, got: !!m.got[s.id] };
     });
     const total = sum(sal, s => s.amt) + sum(m.incomes, i => i.amount);
     return { sal, total };

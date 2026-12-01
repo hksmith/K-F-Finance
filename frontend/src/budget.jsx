@@ -31,10 +31,12 @@ function Income({ E, V, m, ym, setM, open }) {
         <div className="tlx"><span>1</span><span>{Math.round(dim / 2)}</span><span>{dim}</span></div>
       </div>}
       {V.inc.sal.map(s => <Row key={s.id} ic="repeat" onClick={() => open('income', { salaryId: s.id })}
-        right={<span className="r"><b>{f(s.amt)}</b>{s.over ? <small>this month</small> : s.dates.length > 1 ? <small>{s.dates.length} paydays</small> : null}</span>}>
+        right={<span className="r"><b>{f(s.amt)}</b>{s.amt !== s.usual ? <small>usually {f(s.usual)}</small> : s.dates.length > 1 ? <small>{s.dates.length} paydays</small> : null}</span>}>
         <span className="tx">{s.name}<span className="chips2"><em className="chip">{s.owner}</em>
           {s.payDay && s.dates.map((d, i) => <em key={i} className="chip"><I n="calendar" s={12} />{s.cal === 'ec' ? `${ecLabel(d.ec)} · ${d.early ? gDate(`${d.g.y}-${d.g.m}`, d.g.d) + ', early' : gDate(ym, d.day)}` : ord(d.day)}</em>)}
           {s.payDay && !s.dates.length && <em className="chip warn">No pay day falls in {short(ym)}</em>}
+          {s.adj.map(a => <em key={a.id} className={'chip ' + (a.delta < 0 ? 'warn' : 'ok')}>{a.label} {a.delta < 0 ? '−' : '+'}{f(Math.abs(a.delta))}</em>)}
+          {s.note && s.since === ym && <em className="chip ok">{s.note}</em>}
           {ym <= E.now && s.payDay && s.dates.some(d => d.day) && <em className={'chip ' + (s.got ? 'ok' : '')} role="button" onClick={e => { e.stopPropagation(); setM({ got: { ...m.got, [s.id]: !s.got } }); }}>{s.got ? <><I n="check" s={12} />Received</> : 'Mark received'}</em>}</span></span>
       </Row>)}
       {!V.inc.sal.length && <Empty ic="repeat">Add your salaries once. They repeat every month on their pay day.</Empty>}
@@ -112,27 +114,16 @@ export function IncomeSheet({ E, V, m, ym, setM, put, del, close, toast, me, ite
   const cur = sal && V.inc.sal.find(s => s.id === sal.id);
   const [name, setName] = useState(sal?.name ?? inc?.source ?? (item.salary ? 'Salary' : ''));
   const [owner, setOwner] = useState(sal?.owner ?? inc?.owner ?? me.role);
-  const [amount, setAmount] = useState(cur?.per ?? inc?.amount ?? null);
+  const [amount, setAmount] = useState(inc?.amount ?? null);
   const [isSal, setIsSal] = useState(!!sal || !!item.salary);
   const [cal, setCal] = useState(sal?.cal || 'gc');
   const [payDay, setPayDay] = useState(sal?.payDay ?? 30);
   const [start, setStart] = useState(sal?.start ?? ym);
-  const [scope, setScope] = useState('on');
-  const changed = sal && amount !== cur.per;
   const pd = Math.min(payDay, cal === 'ec' ? 30 : 31);
   const preview = [0, 1, 2].map(i => shift(ym, i)).map(y => ({ y, d: payDates({ payDay: pd, cal }, y) }));
   const save = () => {
-    if (sal) {
-      const s = { ...sal }; delete s.id;
-      Object.assign(s, { name, owner, payDay: pd, cal });
-      let msal = m.sal;
-      if (changed) {
-        if (scope === 'once') msal = { ...m.sal, [sal.id]: amount * cur.dates.length };
-        else { if (ym <= (s.start || ym)) s.amount = amount; else s.changes = { ...(s.changes || {}), [ym]: amount }; const { [sal.id]: _, ...rest } = m.sal; msal = rest; }
-      }
-      put('salary', sal.id, s); if (msal !== m.sal) setM({ sal: msal });
-      toast(changed && scope === 'on' ? `Salary updated from ${label(ym)} on` : 'Saved');
-    } else if (isSal) {
+    if (sal) { const s = { ...sal }; delete s.id; put('salary', sal.id, { ...s, name, owner, payDay: pd, cal }); toast('Saved'); }
+    else if (isSal) {
       put('salary', uid(), { name, owner, amount, payDay: pd, cal, start });
       if (inc) setM({ incomes: m.incomes.filter(i => i.id !== inc.id) });
       toast(`${name} repeats on the ${payText({ payDay: pd, cal })}`);
@@ -146,12 +137,12 @@ export function IncomeSheet({ E, V, m, ym, setM, put, del, close, toast, me, ite
     close();
   };
   return <Sheet open title={sal ? 'Edit salary' : inc ? 'Edit income' : isSal ? 'Add salary' : 'Add income'} onClose={close}
-    foot={<Foot onDel={sal || inc ? remove : null} delText={sal ? 'Stop salary' : 'Delete'} save={save} ok={name.trim() && amount > 0} />}>
+    foot={<Foot onDel={sal || inc ? remove : null} delText={sal ? 'Stop salary' : 'Delete'} save={save} ok={name.trim() && (sal || amount > 0)} />}>
     <Field label="Source"><Text value={name} onChange={setName} placeholder="e.g. Salary, Bonus, Rent from shop" icon="wallet" /></Field>
     <Field label="Whose income"><Seg value={owner} onChange={setOwner} options={['Kal', 'Fom']} /></Field>
-    <Field label={isSal ? 'Amount per payday' : 'Amount'}><Money value={amount} onChange={setAmount} /></Field>
-    {changed && <Field label="Apply this change"><Seg value={scope} onChange={setScope} options={[['on', `From ${short(ym)} on`], ['once', 'Only this month']]} /></Field>}
-    {!sal && <Toggle ic="repeat" on={isSal} onChange={setIsSal} title="This is a salary" sub="Comes every month on its pay day, so you don't add it again" />}
+    {sal ? <PayChange E={E} m={m} ym={ym} setM={setM} put={put} toast={toast} sal={sal} cur={cur} />
+      : <Field label={isSal ? 'Usual amount per payday' : 'Amount'}><Money value={amount} onChange={setAmount} /></Field>}
+    {!sal && <Toggle ic="repeat" on={isSal} onChange={setIsSal} title="This is a salary" sub="Same amount every month on its pay day, so you don't add it again" />}
     {isSal && <>
       <Field label="Paid by which calendar?"><Seg value={cal} onChange={setCal} options={[['gc', 'Gregorian (Dec, Jan…)'], ['ec', 'Ethiopian (Hidar, Tahsas…)']]} /></Field>
       <Field label={cal === 'ec' ? 'Pay day of the Ethiopian month' : 'Pay day'}><DayGrid value={pd} onChange={setPayDay} max={cal === 'ec' ? 30 : 31} /></Field>
@@ -160,6 +151,58 @@ export function IncomeSheet({ E, V, m, ym, setM, put, del, close, toast, me, ite
       {!sal && <Field label="First month"><MonthPick value={start} onChange={setStart} /></Field>}
     </>}
   </Sheet>;
+}
+
+// Salary pay: the usual amount, one-time changes (only this month) and lasting changes (from a month on)
+function PayChange({ E, m, ym, setM, put, toast, sal, cur }) {
+  const [open, setOpen] = useState(false);
+  const [dir, setDir] = useState('drop');
+  const [unit, setUnit] = useState('pct');
+  const [value, setValue] = useState(null);
+  const [reason, setReason] = useState('');
+  const [scope, setScope] = useState('once');
+  const [k, setK] = useState(0);
+  const per = cur?.per ?? sal.amount, usual = cur?.usual ?? per, mon = label(ym).split(' ')[0];
+  const sign = dir === 'drop' ? -1 : 1;
+  const baseFor = scope === 'once' ? usual : per;
+  const delta = value ? sign * (unit === 'pct' ? baseFor * value / 100 : value) : 0;
+  const tag = `${sign < 0 ? '−' : '+'}${unit === 'pct' ? value + '%' : f(value) + ' ETB'}`;
+  const save = () => {
+    const why = reason.trim() || (dir === 'drop' ? 'Pay cut' : 'Raise');
+    if (scope === 'once') {
+      setM({ adj: { ...(m.adj || {}), [sal.id]: [...(m.adj?.[sal.id] || []), { id: uid(), label: why, unit, value: sign * value }] } });
+      toast(`${why} ${tag} for ${mon} only`);
+    } else {
+      const s = { ...sal }; delete s.id;
+      const np = Math.round(per + delta);
+      if (ym <= (s.start || ym)) s.amount = np; else s.changes = { ...(s.changes || {}), [ym]: np };
+      s.notes = { ...(s.notes || {}), [ym]: `${why} ${tag}` };
+      put('salary', sal.id, s);
+      toast(`New pay ${f(np)} from ${label(ym)} on`);
+    }
+    setValue(null); setReason(''); setK(k + 1); setOpen(false);
+  };
+  const dropOnce = id => setM({ adj: { ...(m.adj || {}), [sal.id]: (m.adj?.[sal.id] || []).filter(a => a.id !== id) } });
+  const dropLasting = key => { const s = { ...sal }; delete s.id; const { [key]: _, ...ch } = s.changes || {}; const { [key]: __, ...nt } = s.notes || {}; put('salary', sal.id, { ...s, changes: ch, notes: nt }); toast('Change removed'); };
+  const hist = Object.keys(sal.changes || {}).sort();
+  return <div className="pay">
+    <div className="payhd"><span><small>Pay in {mon}</small><b>{f(cur?.amt ?? usual)} ETB</b></span>{cur && cur.amt !== usual && <span className="r"><small>usually</small><b className="muted">{f(usual)}</b></span>}</div>
+    {cur?.adj?.map(a => <div className="payr" key={a.id}><em className={'chip ' + (a.delta < 0 ? 'warn' : 'ok')}>{mon} only</em><span>{a.label} {a.value < 0 ? '−' : '+'}{a.unit === 'pct' ? Math.abs(a.value) + '%' : f(Math.abs(a.value))}</span><b className={a.delta < 0 ? 'neg' : 'g'}>{a.delta < 0 ? '−' : '+'}{f(Math.abs(a.delta))}</b><button type="button" className="ic sm2" aria-label="Remove" onClick={() => dropOnce(a.id)}><I n="x" s={14} /></button></div>)}
+    {cur?.over && <div className="payr"><em className="chip warn">{mon} only</em><span>Set by hand</span><b>{f(cur.amt)}</b><button type="button" className="ic sm2" aria-label="Undo" onClick={() => { const { [sal.id]: _, ...rest } = m.sal; setM({ sal: rest }); }}><I n="x" s={14} /></button></div>}
+    {(hist.length > 0) && <div className="payhist"><small>Usual pay over time</small>
+      <div className="payr"><em className="chip">From {short(sal.start || ym)}</em><span>Started at</span><b>{f(sal.amount)}</b><i className="sp" /></div>
+      {hist.map(h => <div className="payr" key={h}><em className="chip">From {short(h)}</em><span>{sal.notes?.[h] || 'Changed'}</span><b>{f(sal.changes[h])}</b><button type="button" className="ic sm2" aria-label="Remove change" onClick={() => dropLasting(h)}><I n="x" s={14} /></button></div>)}</div>}
+    {!open ? <button type="button" className="wide ghost" onClick={() => setOpen(true)}><I n="plus" s={18} />Change pay (drop or raise)</button> : <div className="paybox" key={k}>
+      <div className="two"><Seg value={dir} onChange={setDir} options={[['drop', 'Drop'], ['raise', 'Raise']]} /><Seg value={unit} onChange={setUnit} options={[['pct', '%'], ['amt', 'ETB']]} /></div>
+      <div className="two">
+        <Field label={unit === 'pct' ? 'By how much' : 'Amount'}><Money plain={unit === 'pct'} value={value} onChange={setValue} suffix={unit === 'pct' ? '%' : 'ETB'} placeholder={unit === 'pct' ? '10' : '0'} /></Field>
+        <Field label="Reason"><Text value={reason} onChange={setReason} placeholder={dir === 'drop' ? 'Health insurance' : 'Raise'} /></Field>
+      </div>
+      <Field label="For how long?"><Seg value={scope} onChange={setScope} options={[['once', `Only ${mon}`], ['on', `From ${mon} on`]]} /></Field>
+      {value > 0 && <div className={'calc ' + (sign > 0 ? 'ok' : '')}>{scope === 'once' ? <>{mon}: {f(cur?.amt ?? usual)} → <b>{f((cur?.amt ?? usual) + delta)} ETB</b>. Next month goes back to normal.</> : <>Usual pay: {f(per)} → <b>{f(per + delta)} ETB</b> every month from {label(ym)}. The forecast updates too.</>}</div>}
+      <div className="row2"><button type="button" className="alt" onClick={() => setOpen(false)}>Cancel</button><button type="button" disabled={!(value > 0)} onClick={save}>Apply</button></div>
+    </div>}
+  </div>;
 }
 
 export function GrocerySheet({ E, m, setM, put, del, close, g }) {

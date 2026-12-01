@@ -30,3 +30,6 @@ Open the site on each phone → "Add to Home Screen". Open it once online before
 - **Year summary**: income, logged vs planned spending, savings growth, loans, equb.
 - "Where the money goes" is closed by default.
 - New doc types: `spend`, `equb` (no migration needed). Backend: new `Meta` collection for reminder bookkeeping.
+
+## v4
+- Salary pay changes: Edit salary → "Change pay (drop or raise)" by % or ETB with a reason, either **only this month** (e.g. health insurance −10%) or **from this month on** (raise, permanent cut). History of lasting changes is listed and removable. Loan→savings shares use the usual pay, so one-month changes don't affect them.

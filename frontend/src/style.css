@@ -249,3 +249,13 @@ nav .fab.on{box-shadow:0 0 0 6px #0c1826,0 0 0 9px #3d9bff55,0 8px 24px #3d9bffa
 .chart .br{fill:var(--acc)}.chart .br.faint{fill:#3d9bff55}.chart .br.on{fill:#7cbcff}
 .chart .br.faint.on{fill:#3d9bff99}
 .hero h1.g{color:var(--g)}
+/* salary pay changes */
+.pay{background:var(--field);border:1.5px solid var(--line2);border-radius:16px;padding:14px;margin-bottom:16px}
+.payhd{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:6px}.payhd b{font-size:22px;letter-spacing:-.4px}
+.payr{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:13px;font-weight:600}
+.payr>span{flex:1;min-width:0;color:var(--t2)}.payr .chip{margin:0}.payr b{white-space:nowrap}
+.ic.sm2{width:28px;height:28px;flex:none}.sp{width:28px;flex:none}
+.payhist{margin-top:8px}.payhist>small{margin:6px 0 2px}
+.pay .wide.ghost{margin-top:10px;height:46px}
+.paybox{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.paybox>.two{margin-bottom:12px}.paybox .seg{margin:0}
