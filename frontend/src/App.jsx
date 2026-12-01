@@ -49,6 +49,8 @@ const P = {
   bus: '<rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M6 18v3M18 18v3"/><circle cx="8" cy="14.5" r="1"/><circle cx="16" cy="14.5" r="1"/>',
   wifi: '<path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  up: '<path d="m18 15-6-6-6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
 };
 const I = ({ n, s = 20 }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: P[n] }} />;
 const Logo = ({ s = 28 }) => <svg width={s} height={s} viewBox="0 80 512 352"><circle cx="205" cy="256" r="88" fill="none" stroke="#3d9bff" strokeWidth="38" /><circle cx="307" cy="256" r="88" fill="none" stroke="#e8f3ff" strokeWidth="38" /></svg>;
@@ -72,18 +74,55 @@ const Card = ({ title, children }) => <section>{title && <h3>{title}</h3>}{child
 const Row = ({ ic, children, onDel }) => <div className="it">{ic && <Badge n={ic} />}{children}{onDel && <button className="x" aria-label="Delete" onClick={onDel}><I n="trash" s={18} /></button>}</div>;
 const Ck = ({ on, fn }) => <button className={'ck' + (on ? ' on' : '')} aria-label="Done" onClick={fn}>{on && <I n="check" s={14} />}</button>;
 const Num = ({ v, on, ph }) => <input className="n" key={v} type="text" inputMode="decimal" placeholder={ph} defaultValue={v == null ? '' : fmt(String(v))} onInput={money} onBlur={e => on(parse(e.target.value))} />;
-// fields: [name, label, type, options]; names starting with "_" are optional
-const Form = ({ fields, onAdd }) => (
-  <form className="add" onSubmit={e => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); fields.forEach(([n,, t]) => { if (t === 'money') d[n] = String(d[n]).replace(/,/g, ''); }); onAdd(d); e.target.reset(); }}>
-    {fields.map(([n, p, t = 'text', o]) => {
-      if (t === 'select') return <select key={n} name={n}>{o.map(x => <option key={x}>{x}</option>)}</select>;
-      if (t === 'checkbox') return <label key={n}><input type="checkbox" name={n} /> {p}</label>;
-      const i = <input name={n} placeholder={p} type={t === 'money' ? 'text' : t} step="any" inputMode={t === 'number' || t === 'money' ? 'decimal' : undefined} onInput={t === 'money' ? money : undefined} required={n[0] !== '_'} />;
-      return t === 'month' || t === 'datetime-local' ? <label key={n} className="lb">{p}{i}</label> : <span key={n} style={{ display: 'contents' }}>{i}</span>;
-    })}
-    <button><I n="plus" s={18} />Add</button>
-  </form>
-);
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const p2 = n => String(n).padStart(2, '0');
+// Calendar field: mode "ym" = pick a month, "dt" = pick a day + time. Stores a hidden value for the form.
+function Pick({ name, ph, mode }) {
+  const now = new Date(), isM = mode === 'ym';
+  const [v, setV] = useState(isM ? nowYM() : '');
+  const [open, setOpen] = useState(false);
+  const [y, setY] = useState(now.getFullYear());
+  const [mo, setMo] = useState(now.getMonth());
+  const [h, setH] = useState('09'), [mi, setMi] = useState('00');
+  const upd = (hh, mm) => { setH(hh); setMi(mm); if (v) setV(`${v.slice(0, 10)}T${hh}:${mm}`); };
+  const step = d => { if (isM) setY(y + d); else { const t = new Date(y, mo + d, 1); setY(t.getFullYear()); setMo(t.getMonth()); } };
+  const first = (new Date(y, mo, 1).getDay() + 6) % 7, days = new Date(y, mo + 1, 0).getDate();
+  const text = !v ? ph : isM ? `${ph}: ${label(v)}` : new Date(v).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  return <div className="pk">
+    <button type="button" className={'fld' + (v ? '' : ' ph')} onClick={() => setOpen(!open)}><I n="calendar" s={18} /><span>{text}</span></button>
+    <input type="hidden" name={name} value={v} readOnly />
+    {open && <div className="cal">
+      <div className="hd"><button type="button" className="ic" aria-label="Previous" onClick={() => step(-1)}><I n="left" s={18} /></button><b>{isM ? y : `${MON[mo]} ${y}`}</b><button type="button" className="ic" aria-label="Next" onClick={() => step(1)}><I n="right" s={18} /></button></div>
+      {isM
+        ? <div className="gm">{MON.map((n, i) => { const val = `${y}-${p2(i + 1)}`; return <button type="button" key={n} className={'c' + (v === val ? ' on' : '')} onClick={() => { setV(val); setOpen(false); }}>{n}</button>; })}</div>
+        : <>
+          <div className="gd">{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <span key={i}>{d}</span>)}
+            {Array.from({ length: first }, (_, i) => <i key={'b' + i} />)}
+            {Array.from({ length: days }, (_, i) => { const val = `${y}-${p2(mo + 1)}-${p2(i + 1)}`; return <button type="button" key={i} className={'c' + (v.slice(0, 10) === val ? ' on' : '')} onClick={() => setV(`${val}T${h}:${mi}`)}>{i + 1}</button>; })}</div>
+          <div className="tm"><I n="clock" s={18} />
+            <select value={h} onChange={e => upd(e.target.value, mi)}>{Array.from({ length: 24 }, (_, i) => <option key={i}>{p2(i)}</option>)}</select>:
+            <select value={mi} onChange={e => upd(h, e.target.value)}>{Array.from({ length: 12 }, (_, i) => <option key={i}>{p2(i * 5)}</option>)}</select>
+            <button type="button" className="alt sm" onClick={() => { setV(''); setOpen(false); }}>Clear</button>
+            <button type="button" className="sm" onClick={() => setOpen(false)}>Done</button></div>
+        </>}
+    </div>}
+  </div>;
+}
+// fields: [name, label, type, options]; types: text, number, money, select, checkbox, ym (month calendar), dt (day + time calendar); names starting with "_" are optional
+const Form = ({ fields, onAdd }) => {
+  const [k, setK] = useState(0);
+  return (
+    <form key={k} className="add" onSubmit={e => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); fields.forEach(([n, , t]) => { if (t === 'money') d[n] = String(d[n]).replace(/,/g, ''); }); onAdd(d); setK(k + 1); }}>
+      {fields.map(([n, p, t = 'text', o]) => {
+        if (t === 'select') return <select key={n} name={n}>{o.map(x => <option key={x}>{x}</option>)}</select>;
+        if (t === 'checkbox') return <label key={n} className="chk"><input type="checkbox" name={n} />{p}</label>;
+        if (t === 'ym' || t === 'dt') return <Pick key={n} name={n} ph={p} mode={t} />;
+        return <input key={n} name={n} placeholder={p} type={t === 'money' ? 'text' : t} step="any" inputMode={t === 'number' || t === 'money' ? 'decimal' : undefined} onInput={t === 'money' ? money : undefined} required={n[0] !== '_'} />;
+      })}
+      <button><I n="plus" s={18} />Add</button>
+    </form>
+  );
+};
 
 function Setup({ onDone }) {
   const [name, setName] = useState('');
@@ -98,6 +137,8 @@ export default function App() {
   const [me, setMe] = useState(() => JSON.parse(localStorage.getItem('kf_me') || 'null'));
   const [tab, setTab] = useState('home');
   const [ym, setYm] = useState(nowYM());
+  const [brk, setBrk] = useState(() => localStorage.getItem('kf_brk') !== '0');
+  const toggleBrk = () => { localStorage.setItem('kf_brk', brk ? '0' : '1'); setBrk(!brk); };
   if (!me) return <Setup onDone={u => { localStorage.setItem('kf_me', JSON.stringify(u)); setMe(u); }} />;
 
   // A month with nothing saved yet starts from the latest earlier month (one-off savings/category changes are not carried).
@@ -150,9 +191,7 @@ export default function App() {
       </div>
       <div className="stats"><div><small>Income (ETB)</small><b>{f(total)}</b></div><div><small>Planned (ETB)</small><b>{f(spent)}</b></div><div><small>Saved (ETB)</small><b>{f(saved)}</b></div></div>
       <Card title="Limits"><div className="rings"><Ring pct={pct(spent)} title="Planned" sub={`${f(spent)} / ${f(net)}`} /><Ring pct={pct(saved)} title="Saved" sub={`${f(saved)} / ${f(net)}`} /></div></Card>
-      <Card title="Where the money goes">
-        {[...rows].sort((a, b) => b[1] - a[1]).map(([k, v]) => <div className="it" key={k}><Badge n={iconFor(k)} /><div className="gr"><div className="l"><span>{k}</span><b>{f(v)}</b></div><div className="bar"><i style={{ width: Math.min(100, pct(v)) + '%' }} /></div></div><span className="pc">{pct(v).toFixed(1)}%</span></div>)}
-      </Card>
+      <section><button className="fold" aria-expanded={brk} onClick={toggleBrk}><h3>Where the money goes</h3><I n={brk ? 'up' : 'down'} s={20} /></button>{brk && <div className="foldbody">{[...rows].sort((a, b) => b[1] - a[1]).map(([k, v]) => <div className="it" key={k}><Badge n={iconFor(k)} /><div className="gr"><div className="l"><span>{k}</span><b>{f(v)}</b></div><div className="bar"><i style={{ width: Math.min(100, pct(v)) + '%' }} /></div></div><span className="pc">{pct(v).toFixed(1)}%</span></div>)}</div>}</section>
       <Card title="Groceries forecast">
         <Row ic="trend">{past.length ? <span><b>{f(forecast)} ETB</b><small>Expected this month, from {past.length} past month{past.length > 1 ? 's' : ''}</small></span> : <span><small>Fill in grocery prices for 2 or more months to see a prediction.</small></span>}</Row>
       </Card>
@@ -175,9 +214,9 @@ export default function App() {
           onAdd={d => { let t; if (d._usual) { t = uid(); put('grocerytpl', t, { name: d.name, price: +d.price }); } setM({ groceries: [...(m.groceries || []), { id: uid(), name: d.name, price: +d.price, tpl: t, checked: false }] }); }} />
       </Card>
       <Card title="Loans">
-        {list('loan').map(l => { const k = idx(ym) - idx(l.start) + 1, on = k >= 1 && k <= l.months;
-          return <Row ic="receipt" key={l.id} onDel={() => del('loan', l.id)}><span className={on ? '' : 'done'}>{l.name}<small>{on ? `Month ${k} of ${l.months}` : `${l.months} months from ${label(l.start)}`} · total {f(l.total)}</small></span><b>{f(l.total / l.months)}</b></Row>; })}
-        <Form fields={[['name', 'Loan name'], ['total', 'Total amount', 'money'], ['months', 'Months to pay', 'number'], ['start', 'First payment month', 'month']]}
+        {list('loan').map(l => { const k = idx(ym) - idx(l.start) + 1, on = k >= 1 && k <= l.months, fin = k > l.months, mp = l.total / l.months;
+          return <div key={l.id}><Row ic="receipt" onDel={() => del('loan', l.id)}><span className={fin ? 'done' : ''}>{l.name}<small>{on ? `Month ${k} of ${l.months} · ${f(l.total - mp * k)} left` : fin ? 'Finished' : `Starts ${label(l.start)}`} · total {f(l.total)}</small></span><b>{f(mp)}</b></Row>{on && <div className="bar lbar"><i style={{ width: k / l.months * 100 + '%' }} /></div>}</div>; })}
+        <Form fields={[['name', 'Loan name'], ['total', 'Total amount', 'money'], ['months', 'Months to pay', 'number'], ['start', 'First payment month', 'ym']]}
           onAdd={d => put('loan', uid(), { name: d.name, total: +d.total, months: +d.months, start: d.start })} />
       </Card>
     </>}
@@ -195,7 +234,7 @@ export default function App() {
       {todos.map(t => <Row key={t.id} onDel={() => del('todo', t.id)}>
         <Ck on={!!t.done} fn={() => tog(t)} />
         <span className={t.done ? 'done' : ''}>{t.text}<span>{t.by !== t.to && <em className="chip">{t.by} to {t.to}</em>}{t.remindAt && <em className="chip"><I n="clock" s={12} />{new Date(t.remindAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</em>}</span></span></Row>)}
-      <Form fields={[['text', 'What to do?'], ['to', '', 'select', [me.role, other]], ['_at', 'Remind me at', 'datetime-local']]}
+      <Form fields={[['text', 'What to do?'], ['to', '', 'select', [me.role, other]], ['_at', 'Remind me at', 'dt']]}
         onAdd={d => put('todo', uid(), { text: d.text, by: me.role, to: d.to, remindAt: d._at ? new Date(d._at).getTime() : null, done: false })} />
     </Card>}
 

@@ -48,3 +48,29 @@ nav .fab{width:60px;height:60px;border-radius:50%;margin:-34px auto 0;background
 .setup{display:grid;justify-items:center;gap:12px;padding:72px 28px;max-width:420px;margin:auto;text-align:center}
 .setup h1{margin:8px 0 0}.setup p{color:var(--m);margin:0 0 12px}.setup input,.setup button{width:100%}
 .hero h1 em{font-size:16px;font-weight:600;font-style:normal;color:var(--m);letter-spacing:0}
+
+/* one consistent field style */
+input:not([type=checkbox]),select,button.fld{height:48px;padding:0 14px;border-radius:14px;background-color:var(--card2);border:1px solid var(--line);color:var(--t);font:inherit;-webkit-appearance:none;appearance:none}
+input::placeholder{color:var(--m)}
+select{padding-right:40px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%238493a5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center}
+input[type=checkbox]{-webkit-appearance:none;appearance:none;width:24px;height:24px;padding:0;margin:0;flex:none;border-radius:8px;border:2px solid #4b5d72;background:none}
+input[type=checkbox]:checked{background:var(--acc) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center/16px no-repeat;border-color:var(--acc)}
+.chk{display:flex;align-items:center;gap:10px;flex:1 1 100%;height:48px;color:var(--m)}
+.add>button{flex:1 1 100%;height:48px}
+.pk{flex:1 1 100%}
+button.fld{width:100%;justify-content:flex-start;gap:10px;font-weight:500}
+button.fld.ph{color:var(--m);font-weight:400}button.fld svg{color:var(--acc)}
+.cal{margin-top:8px;background:var(--card2);border:1px solid var(--line);border-radius:18px;padding:12px}
+.hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.ic{width:36px;height:36px;padding:0;background:#ffffff0d;color:var(--t);border-radius:50%}
+.gm,.gd{display:grid;gap:4px;text-align:center}.gm{grid-template-columns:repeat(4,1fr)}.gd{grid-template-columns:repeat(7,1fr);color:var(--m);font-size:12px;align-items:center}
+.c{padding:0;height:40px;border-radius:12px;background:none;color:var(--t);font-weight:500;font-size:14px}.c.on{background:var(--acc)}
+.tm{display:flex;align-items:center;gap:8px;margin-top:10px}.tm select{flex:1;height:44px}.sm{padding:0 14px;height:44px}
+.fold{width:100%;background:none;padding:0;justify-content:space-between;color:var(--t)}.fold h3{margin:0}.foldbody{margin-top:12px}
+.lbar{margin:0 0 8px 52px}
+nav .fab,nav .fab.on{color:#fff}
+nav .fab.on{box-shadow:0 0 0 6px #0c1826,0 0 0 9px #3d9bff55,0 8px 24px #3d9bffaa}
+
+/* no zooming: no double-tap zoom, and 16px fields so iPhones don't zoom on focus */
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}
+input:not([type=checkbox]),select,button.fld{font-size:16px}
