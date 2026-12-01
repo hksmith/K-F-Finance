@@ -58,12 +58,12 @@ export function Spend({ E, V, ym, open, put, me, toast }) {
 }
 
 const SpendRow = ({ s, E, open }) => <Row ic={iconOf(s.bucket, E)} onClick={() => open('spend', s)} right={<b>{f(s.amount)}</b>}>
-  <span className="tx">{s.note || E.bucketLabel(s.bucket)}<small>{s.note ? E.bucketLabel(s.bucket) + ' · ' : ''}{s.by}</small></span></Row>;
+  <span className="tx">{s.note || E.bucketLabel(s.bucket)}<small>{s.note ? E.bucketLabel(s.bucket) + ' · ' : ''}{s.by}{s.gid ? ' · from the list' : ''}</small></span></Row>;
 
 export function SpendSheet({ E, put, del, close, toast, me, s }) {
   const [amount, setAmount] = useState(s?.amount ?? null);
   const [date, setDate] = useState(s?.date || todayISO());
-  const [bucket, setBucket] = useState(s?.bucket || localStorage.getItem('kf_lastb') || 'Groceries');
+  const [bucket, setBucket] = useState(() => { const b = s?.bucket || localStorage.getItem('kf_lastb') || 'Asbeza'; return b === 'Groceries' ? 'Asbeza' : b; });
   const [note, setNote] = useState(s?.note || '');
   const [by, setBy] = useState(s?.by || me.role);
   const [k, setK] = useState(0);

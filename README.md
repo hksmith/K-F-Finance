@@ -33,3 +33,6 @@ Open the site on each phone → "Add to Home Screen". Open it once online before
 
 ## v4
 - Salary pay changes: Edit salary → "Change pay (drop or raise)" by % or ETB with a reason, either **only this month** (e.g. health insurance −10%) or **from this month on** (raise, permanent cut). History of lasting changes is listed and removable. Loan→savings shares use the usual pay, so one-month changes don't affect them.
+
+## v5
+- Groceries and Asbeza merged: **Asbeza** is one monthly budget (Budget → Costs). Ticking an item as bought logs it as Asbeza spending, so "left from the budget" goes down (unticking undoes it). Anything logged as Asbeza in Spend also counts. Home shows "Asbeza left". Old "Groceries" spending entries are counted as Asbeza.

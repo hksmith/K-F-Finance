@@ -4,6 +4,8 @@ import { ecPayDates, ecLabel } from './ethiopian';
 
 export const FIXED = ['Rent', 'Electricity', 'Water', 'Guard', 'Asbeza', 'Transport (Kal)', 'Transport (Fom)', 'Wifi'];
 // Costs that follow market prices (inflation). Rent, Guard and Wifi stay flat until you change them.
+// Asbeza is one budget: the item list (groceries) and anything logged as Asbeza count against it
+export const BILLS = FIXED.filter(k => k !== 'Asbeza');
 export const PRICEY = new Set(['Electricity', 'Water', 'Asbeza', 'Transport (Kal)', 'Transport (Fom)']);
 export const UNITS = ['kg', 'g', 'L', 'ml', 'pcs', 'pack', 'dozen', 'bottle', 'bag', 'birr'];
 export const TITHE = 0.1;
@@ -67,7 +69,7 @@ export function engine(docs) {
   const spends = list('spend').sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.at || 0) - (a.at || 0)));
   const spendByMonth = {};
   spends.forEach(s => (spendByMonth[s.date.slice(0, 7)] ||= []).push(s));
-  const actual = ym => { const o = {}; (spendByMonth[ym] || []).forEach(s => { if (s.amount > 0) o[s.bucket] = (o[s.bucket] || 0) + s.amount; }); return o; };
+  const actual = ym => { const o = {}; (spendByMonth[ym] || []).forEach(s => { if (s.amount > 0) { const b = s.bucket === 'Groceries' ? 'Asbeza' : s.bucket; o[b] = (o[b] || 0) + s.amount; } }); return o; };
   // Past months where you were actually logging (5+ entries) - only these are trusted for averages
   const loggedMonths = Object.keys(spendByMonth).filter(k => k < now && spendByMonth[k].length >= 5).sort();
   const realAvg = bucket => { const ms = loggedMonths.slice(-3); return ms.length >= 2 ? sum(ms, k => actual(k)[bucket] || 0) / ms.length : null; };
@@ -109,7 +111,7 @@ export function engine(docs) {
     const grow = Math.max(0, idx(ym) - Math.max(idx(from), idx(now)));
     const g = Math.pow(1 + r, grow);
     const fixed = Object.fromEntries(Object.entries(prev.fixed || {}).map(([k, v]) => [k, PRICEY.has(k) ? Math.round(v * g) : v]));
-    const groceries = prev.groceries?.map(x => ({ ...x, checked: false, price: grow && x.unit !== 'birr' ? Math.round(x.price * Math.pow(1 + itemRate(x.name), grow) * 100) / 100 : x.price }));
+    const groceries = prev.groceries?.map(x => ({ ...x, checked: false, sid: undefined, price: grow && x.unit !== 'birr' ? Math.round(x.price * Math.pow(1 + itemRate(x.name), grow) * 100) / 100 : x.price }));
     const incomes = (prev.incomes || []).filter(i => !i.once); // one-off incomes stay in their month
     return (baseMemo[ym] = { m: norm({ incomes, fixed, groceries }), stored: false, from, grow });
   };
@@ -162,9 +164,11 @@ export function engine(docs) {
       return { ...s, base: amount, freed: fr, auto, amt: over ?? auto, over: over != null };
     });
     const cat = cats.map(c => ({ ...c, ...catPlan(c, ym, m) }));
-    const groc = sum(m.groceries || [], gt);
+    const groc = sum(m.groceries || [], gt); // items on the list
+    const budget = m.fixed.Asbeza || 0, asb = budget || groc; // planned Asbeza = the budget (or the list if no budget yet)
+    const bought = sum((m.groceries || []).filter(g => g.checked), gt);
     const rows = [
-      ...FIXED.map(k => [k, m.fixed[k] || 0, k]), ['Groceries', groc, 'Groceries'],
+      ...BILLS.map(k => [k, m.fixed[k] || 0, k]), ['Asbeza', asb, 'Asbeza'],
       ...activeLoans.map(l => ['Loan: ' + l.name, l.pay]),
       ...eq.map(q => ['Equb: ' + q.name, q.pay]),
       ...sav.map(s => ['Savings: ' + s.name, s.amt]),
@@ -173,23 +177,23 @@ export function engine(docs) {
     const spent = sum(rows, x => x[1]);
     const saved = sum(sav, s => s.amt);
     const essentials = spent - saved;
-    const pricey = sum(FIXED.filter(k => PRICEY.has(k)), k => m.fixed[k]) + groc;
+    const pricey = sum(BILLS.filter(k => PRICEY.has(k)), k => m.fixed[k]) + asb;
     const k = idx(ym) - idx(now);
     const band = k > 0 ? pricey * VOL * Math.sqrt(k) + sum(cat.filter(c => c.kind === 'sometimes'), c => c.amt * 0.5) * Math.min(1, k / 3) : 0;
-    return (viewMemo[ym] = { ym, ...b, m, inc, total: inc.total, tithe, net, loans: activeLoans, eq, eqIn, eqFree, sav, cat, groc, rows, spent, saved, essentials, left: net - spent + eqFree, band, ahead: k });
+    return (viewMemo[ym] = { ym, ...b, m, inc, total: inc.total, tithe, net, loans: activeLoans, eq, eqIn, eqFree, sav, cat, groc, budget, asb, bought, rows, spent, saved, essentials, left: net - spent + eqFree, band, ahead: k });
   };
 
   // Things you can log spending against (planned lines that are real spending, not transfers)
   const buckets = ym => {
     const v = view(ym);
     return [
-      ...FIXED.filter(k => (v.m.fixed[k] || 0) > 0 || k.startsWith('Transport')).map(k => ({ key: k, label: k, plan: v.m.fixed[k] || 0 })),
-      { key: 'Groceries', label: 'Groceries', plan: v.groc },
+      { key: 'Asbeza', label: 'Asbeza', plan: v.asb },
+      ...BILLS.filter(k => (v.m.fixed[k] || 0) > 0 || k.startsWith('Transport')).map(k => ({ key: k, label: k, plan: v.m.fixed[k] || 0 })),
       ...v.cat.map(c => ({ key: 'cat:' + c.id, label: c.name, plan: c.amt, kind: c.kind })),
       { key: 'other', label: 'Other', plan: 0 },
     ];
   };
-  const bucketLabel = key => key === 'other' ? 'Other' : key.startsWith('cat:') ? (cats.find(c => 'cat:' + c.id === key)?.name || 'Removed category') : key;
+  const bucketLabel = key => key === 'Groceries' ? 'Asbeza' : key === 'other' ? 'Other' : key.startsWith('cat:') ? (cats.find(c => 'cat:' + c.id === key)?.name || 'Removed category') : key;
 
   // "Sometimes" category pot: what you set aside since it started, minus what you spent from it
   const pot = (c, ym) => {

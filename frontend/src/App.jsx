@@ -67,6 +67,9 @@ export default function App() {
   const actual = sum(Object.values(E.actual(ym)));
   const spendPlan = sum(E.buckets(ym).filter(b => b.key !== 'Rent'), b => b.plan);
   const loggedToday = (E.spendByMonth[now] || []).some(s => s.date === todayISO());
+  const items = m.groceries || [];
+  const asbSpent = (E.actual(ym).Asbeza || 0) + sum(items.filter(g => g.checked && !g.sid), g => (g.unit === 'birr' ? g.price : (g.qty || 1) * g.price));
+  const asbLeft = V.budget - asbSpent;
   const emg = E.savings.find(s => s.emergency);
   const emgBal = emg && E.balance(emg, now), ess = E.view(now).essentials;
 
@@ -110,6 +113,11 @@ export default function App() {
       {isNow && <button className={'nextpay' + (!loggedToday && new Date().getHours() >= 18 ? ' nudge' : '')} onClick={() => { setTab('spend'); if (!loggedToday) open('spend', null); }}>
         <Badge n="receipt" tone={actual > spendPlan ? 'bad' : ''} /><span><small>Really spent this month</small><b>{f(actual)} <span className="muted">of {f(spendPlan)} planned</span></b></span>
         <span className="r"><b>{loggedToday ? <><I n="check" s={14} /> Today</> : 'Log today'}</b><small>{loggedToday ? 'logged' : 'tap to add'}</small></span></button>}
+
+      {V.budget > 0 && ym <= now && <button className="nextpay" onClick={() => { sessionStorage.setItem('kf_bseg', 'costs'); setTab('budget'); }}>
+        <Badge n="bag" tone={asbLeft < 0 ? 'bad' : ''} /><span><small>Asbeza left</small><b className={asbLeft < 0 ? 'neg' : ''}>{f(asbLeft)} <span className="muted">of {f(V.budget)}</span></b>
+          <span className="bar mini"><i className={asbLeft < 0 ? 'bad' : ''} style={{ width: Math.min(100, asbSpent / V.budget * 100) + '%' }} /></span></span>
+        <span className="r"><b>{items.filter(g => g.checked).length}/{items.length}</b><small>items bought</small></span></button>}
 
       {nextPay && <button className="nextpay" onClick={() => setTab('budget')}><Badge n="calendar" /><span><small>Next money in</small><b>{nextPay.name} · {nextPay.owner}</b></span><span className="r"><b>{f(nextPay.per)}</b><small>{nextPay.day === today ? 'today' : `in ${nextPay.day - today} day${nextPay.day - today > 1 ? 's' : ''}`} · {nextPay.ec ? ecLabel(nextPay.ec) : ord(nextPay.day)}</small></span></button>}
 
