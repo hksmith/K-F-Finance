@@ -1,4 +1,4 @@
-const C = 'kf-v2';
+const C = 'kf-v3';
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(['/', '/index.html']))); });
 self.addEventListener('activate', e => e.waitUntil(clients.claim()));
 self.addEventListener('fetch', e => {
@@ -9,6 +9,6 @@ self.addEventListener('fetch', e => {
 });
 self.addEventListener('push', e => {
   const d = e.data ? e.data.json() : {};
-  e.waitUntil(self.registration.showNotification(d.title || 'K&F Finance', { body: d.body, icon: '/icon.svg', vibrate: [300, 100, 300, 100, 300], requireInteraction: true }));
+  e.waitUntil(self.registration.showNotification(d.title || 'K&F Finance', { body: d.body, icon: '/icon.svg', vibrate: [300, 100, 300, 100, 300], requireInteraction: true, data: { url: d.url || '/' } }));
 });
-self.addEventListener('notificationclick', e => { e.notification.close(); e.waitUntil(clients.openWindow('/')); });
+self.addEventListener('notificationclick', e => { e.notification.close(); e.waitUntil(clients.openWindow(e.notification.data?.url || '/')); });

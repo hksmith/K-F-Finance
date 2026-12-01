@@ -1,4 +1,7 @@
-// All the money maths: month views, recurring salaries, loan -> savings rollover, and the forecast.
+// All the money maths: month views, salaries (Gregorian or Ethiopian pay day), loans with custom schedules,
+// equb, "sometimes" categories with pots, the daily spending log, emergency fund, forecast and yearly summary.
+import { ecPayDates, ecLabel } from './ethiopian';
+
 export const FIXED = ['Rent', 'Electricity', 'Water', 'Guard', 'Asbeza', 'Transport (Kal)', 'Transport (Fom)', 'Wifi'];
 // Costs that follow market prices (inflation). Rent, Guard and Wifi stay flat until you change them.
 export const PRICEY = new Set(['Electricity', 'Water', 'Asbeza', 'Transport (Kal)', 'Transport (Fom)']);
@@ -11,35 +14,69 @@ export const gt = g => (g.unit === 'birr' ? g.price : (g.qty || 1) * g.price);
 export const f = n => Math.round(n || 0).toLocaleString();
 export const p2 = n => String(n).padStart(2, '0');
 export const nowYM = () => { const d = new Date(); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}`; };
+export const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
 export const idx = s => { const [y, m] = s.split('-'); return +y * 12 + +m; };
 export const fromIdx = i => `${Math.floor((i - 1) / 12)}-${p2((i - 1) % 12 + 1)}`;
 export const shift = (s, d) => fromIdx(idx(s) + d);
 export const label = s => { const [y, m] = s.split('-'); return new Date(+y, +m - 1).toLocaleString('en', { month: 'long', year: 'numeric' }); };
 export const short = s => { const [y, m] = s.split('-'); return new Date(+y, +m - 1).toLocaleString('en', { month: 'short', year: '2-digit' }).replace(' ', " '"); };
+export const mon = s => { const [y, m] = s.split('-'); return new Date(+y, +m - 1).toLocaleString('en', { month: 'short' }); };
 export const ord = d => d + (d % 10 === 1 && d !== 11 ? 'st' : d % 10 === 2 && d !== 12 ? 'nd' : d % 10 === 3 && d !== 13 ? 'rd' : 'th');
 export const daysIn = ym => { const [y, m] = ym.split('-'); return new Date(+y, +m, 0).getDate(); };
-const sum = (a, k = x => x) => a.reduce((s, x) => s + (k(x) || 0), 0);
+export const sum = (a, k = x => x) => a.reduce((s, x) => s + (k(x) || 0), 0);
 
-// The amount of a recurring item (salary, saving, category) in a month: the latest "from this month on" change, else its base amount.
+// The amount of a recurring item in a month: the latest "from this month on" change, else its base amount.
 export const atMonth = (o, ym) => {
   const k = Object.keys(o.changes || {}).filter(c => c <= ym).sort().at(-1);
   return k ? { amount: o.changes[k], since: k } : { amount: o.amount || 0, since: null };
 };
 
+// ---------- salaries ----------
+// Days (Gregorian) a salary arrives in month ym. Ethiopian pay days usually land once a month, sometimes 0 or 2 times.
+export const payDates = (s, ym) => {
+  if (!s.payDay) return [{ day: null }];
+  if (s.cal === 'ec') return ecPayDates(ym, Math.min(30, s.payDay)).map(x => ({ day: x.early ? null : x.d, ec: x.ec, early: x.early, g: x }));
+  return [{ day: Math.min(s.payDay, daysIn(ym)) }];
+};
+export const payText = s => (!s.payDay ? 'No pay day set' : s.cal === 'ec' ? `${ord(s.payDay)} of each Ethiopian month` : `${ord(s.payDay)} of each month`);
+
+// ---------- loans ----------
+export const loanPlan = l => (l.mode === 'custom' && l.plan?.length ? l.plan : Array.from({ length: l.months }, () => l.total / l.months));
+export const loanTotal = l => sum(loanPlan(l));
+export const payAt = (l, ym) => { const k = idx(ym) - idx(l.start); return k >= 0 && k < l.months ? loanPlan(l)[k] || 0 : 0; };
+export const paidBy = (l, ym) => sum(loanPlan(l).slice(0, Math.max(0, idx(ym) - idx(l.start) + 1)));
+
+// ---------- equb ----------
+const PER_MONTH = { monthly: 1, weekly: 52 / 12 };
+export const equbMonthly = q => q.amount * (PER_MONTH[q.freq] || 1);
+export const equbMonths = q => (q.freq === 'weekly' ? Math.ceil(q.members * 12 / 52) : q.members);
+export const equbEnd = q => shift(q.start, equbMonths(q) - 1);
+export const equbPot = q => q.amount * q.members;
+export const equbOn = (q, ym) => ym >= q.start && ym <= equbEnd(q);
+
 export function engine(docs) {
   const list = t => Object.entries(docs[t] || {}).map(([id, v]) => ({ id, ...v }));
-  const settings = { inflation: 15, ...(docs.setting?.main || {}) };
+  const settings = { inflation: 15, remind: true, remindAt: '21:00', ...(docs.setting?.main || {}) };
   const r = Math.pow(1 + settings.inflation / 100, 1 / 12) - 1; // monthly inflation
   const months = docs.month || {};
   const keys = Object.keys(months).sort();
   const now = nowYM();
-  const salaries = list('salary'), loans = list('loan'), savings = list('saving'), cats = list('cat'), tpl = list('grocerytpl');
+  const salaries = list('salary'), loans = list('loan'), savings = list('saving'), cats = list('cat'), tpl = list('grocerytpl'), equbs = list('equb');
 
-  // Price history of every grocery item, by month
+  // ---------- spending log ----------
+  const spends = list('spend').sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.at || 0) - (a.at || 0)));
+  const spendByMonth = {};
+  spends.forEach(s => (spendByMonth[s.date.slice(0, 7)] ||= []).push(s));
+  const actual = ym => { const o = {}; (spendByMonth[ym] || []).forEach(s => { if (s.amount > 0) o[s.bucket] = (o[s.bucket] || 0) + s.amount; }); return o; };
+  // Past months where you were actually logging (5+ entries) - only these are trusted for averages
+  const loggedMonths = Object.keys(spendByMonth).filter(k => k < now && spendByMonth[k].length >= 5).sort();
+  const realAvg = bucket => { const ms = loggedMonths.slice(-3); return ms.length >= 2 ? sum(ms, k => actual(k)[bucket] || 0) / ms.length : null; };
+
+  // ---------- grocery price trends ----------
   const hist = {};
   keys.forEach(k => (months[k].groceries || []).forEach(g => { if (g.price > 0 && g.unit !== 'birr') (hist[g.name.toLowerCase()] ||= []).push({ i: idx(k), p: g.price }); }));
-  // Monthly price growth of an item: its own trend (log-linear fit) blended with general inflation; more history = more trust in the item's own trend.
   const rates = {};
+  // Monthly price growth of an item: its own trend (log-linear fit) blended with inflation; more history = more trust.
   const itemRate = name => {
     const key = name.toLowerCase();
     if (key in rates) return rates[key];
@@ -54,7 +91,6 @@ export function engine(docs) {
     return (rates[key] = out);
   };
   const lastPrice = name => hist[name.toLowerCase()]?.at(-1);
-  // Expected price of an item in a month = its last real price, grown by its rate since then
   const priceAt = (name, fallback, ym) => {
     const l = lastPrice(name);
     if (!l) return fallback;
@@ -62,7 +98,7 @@ export function engine(docs) {
   };
 
   const norm = x => ({ incomes: [], fixed: {}, savings: {}, cats: {}, sal: {}, got: {}, ...x });
-  // A month with nothing saved starts from the latest earlier month. Months in the future get today's prices grown by inflation.
+  // A month with nothing saved starts from the latest earlier month. Future months get prices grown by inflation.
   const baseMemo = {};
   const base = ym => {
     if (baseMemo[ym]) return baseMemo[ym];
@@ -80,21 +116,32 @@ export function engine(docs) {
 
   const active = (s, ym) => ym >= (s.start || '0000-01') && (!s.end || ym <= s.end);
   const income = (ym, m) => {
-    const sal = salaries.filter(s => active(s, ym)).map(s => ({ ...s, amt: m.sal[s.id] ?? atMonth(s, ym).amount, over: m.sal[s.id] != null, got: !!m.got[s.id] }));
+    const sal = salaries.filter(s => active(s, ym)).map(s => {
+      const dates = payDates(s, ym), per = atMonth(s, ym).amount;
+      return { ...s, dates, per, amt: m.sal[s.id] ?? per * dates.length, over: m.sal[s.id] != null, got: !!m.got[s.id] };
+    });
     const total = sum(sal, s => s.amt) + sum(m.incomes, i => i.amount);
     return { sal, total };
   };
+  // Regular take-home pay: one paycheck per salary, so an Ethiopian pay day landing twice (or not at all) in a month doesn't skew %s
   const netMemo = {};
-  const netOf = ym => (netMemo[ym] ??= income(ym, base(ym).m).total * (1 - TITHE));
+  const netOf = ym => (netMemo[ym] ??= sum(salaries.filter(s => active(s, ym)), s => atMonth(s, ym).amount) * (1 - TITHE));
 
   const loanEnd = l => idx(l.start) + l.months; // first month with no payment
-  const pay = l => l.total / l.months;
-  const loanOn = (l, ym) => idx(ym) >= idx(l.start) && idx(ym) < loanEnd(l);
-  // A paid-off loan hands its payment to a savings goal as the same % of take-home pay it used to take.
-  const share = l => { const n = netOf(shift(l.start, l.months - 1)); return n > 0 ? pay(l) / n : null; };
+  const lastPay = l => loanPlan(l).at(-1) || 0;
+  // A paid-off loan hands its last payment to a savings goal as the same % of take-home pay it used to take.
+  const share = l => { const n = netOf(shift(l.start, l.months - 1)); return n > 0 ? lastPay(l) / n : null; };
   const freed = (s, ym, since) => loans
     .filter(l => l.after === s.id && loanEnd(l) <= idx(ym) && (!since || loanEnd(l) > idx(since)))
-    .map(l => { const sh = share(l); return { loan: l, share: sh, amt: sh != null ? sh * netOf(ym) : pay(l) }; });
+    .map(l => { const sh = share(l); return { loan: l, share: sh, amt: sh != null ? sh * netOf(ym) : lastPay(l) }; });
+
+  const catPlan = (c, ym, m) => {
+    const over = m.cats[c.id], ch = atMonth(c, ym);
+    if (over != null) return { amt: over, over: true };
+    // Future months: if you've been logging, use what you really spend on this (last 3 logged months)
+    if (ym > now && !(ch.since && ch.since > now)) { const a = realAvg('cat:' + c.id); if (a != null) return { amt: Math.round(a * Math.pow(1 + r, idx(ym) - idx(now))), real: true, plan: ch.amount }; }
+    return { amt: ch.amount };
+  };
 
   const viewMemo = {};
   const view = ym => {
@@ -102,29 +149,53 @@ export function engine(docs) {
     const b = base(ym), m = b.m;
     const inc = income(ym, m);
     const tithe = inc.total * TITHE, net = inc.total - tithe;
-    const activeLoans = loans.filter(l => loanOn(l, ym));
+    const activeLoans = loans.filter(l => payAt(l, ym) > 0).map(l => ({ ...l, pay: payAt(l, ym) }));
+    const eq = equbs.filter(q => equbOn(q, ym)).map(q => ({ ...q, pay: equbMonthly(q) }));
+    const eqIn = equbs.filter(q => q.turn === ym).map(q => ({ ...q, pot: equbPot(q) }));
+    const eqFree = sum(eqIn.filter(q => !savings.some(s => s.id === q.to)), q => q.pot);
     const sav = savings.map(s => {
       const { amount, since } = atMonth(s, ym), fr = freed(s, ym, since);
       const auto = amount + sum(fr, x => x.amt), over = m.savings[s.id];
       return { ...s, base: amount, freed: fr, auto, amt: over ?? auto, over: over != null };
     });
-    const cat = cats.map(c => ({ ...c, amt: m.cats[c.id] ?? atMonth(c, ym).amount, over: m.cats[c.id] != null }));
+    const cat = cats.map(c => ({ ...c, ...catPlan(c, ym, m) }));
     const groc = sum(m.groceries || [], gt);
     const rows = [
-      ...FIXED.map(k => [k, m.fixed[k] || 0]), ['Groceries', groc],
-      ...activeLoans.map(l => ['Loan: ' + l.name, pay(l)]),
+      ...FIXED.map(k => [k, m.fixed[k] || 0, k]), ['Groceries', groc, 'Groceries'],
+      ...activeLoans.map(l => ['Loan: ' + l.name, l.pay]),
+      ...eq.map(q => ['Equb: ' + q.name, q.pay]),
       ...sav.map(s => ['Savings: ' + s.name, s.amt]),
-      ...cat.map(c => [c.name, c.amt]),
+      ...cat.map(c => [c.name, c.amt, 'cat:' + c.id]),
     ].filter(x => x[1] > 0);
     const spent = sum(rows, x => x[1]);
     const saved = sum(sav, s => s.amt);
+    const essentials = spent - saved;
     const pricey = sum(FIXED.filter(k => PRICEY.has(k)), k => m.fixed[k]) + groc;
     const k = idx(ym) - idx(now);
-    const band = k > 0 ? pricey * VOL * Math.sqrt(k) : 0;
-    return (viewMemo[ym] = { ym, ...b, m, inc, total: inc.total, tithe, net, loans: activeLoans, sav, cat, groc, rows, spent, saved, left: net - spent, band, ahead: k });
+    const band = k > 0 ? pricey * VOL * Math.sqrt(k) + sum(cat.filter(c => c.kind === 'sometimes'), c => c.amt * 0.5) * Math.min(1, k / 3) : 0;
+    return (viewMemo[ym] = { ym, ...b, m, inc, total: inc.total, tithe, net, loans: activeLoans, eq, eqIn, eqFree, sav, cat, groc, rows, spent, saved, essentials, left: net - spent + eqFree, band, ahead: k });
   };
 
-  // Savings balance at the end of a month: entered balance + monthly deposits + interest
+  // Things you can log spending against (planned lines that are real spending, not transfers)
+  const buckets = ym => {
+    const v = view(ym);
+    return [
+      ...FIXED.filter(k => (v.m.fixed[k] || 0) > 0 || k.startsWith('Transport')).map(k => ({ key: k, label: k, plan: v.m.fixed[k] || 0 })),
+      { key: 'Groceries', label: 'Groceries', plan: v.groc },
+      ...v.cat.map(c => ({ key: 'cat:' + c.id, label: c.name, plan: c.amt, kind: c.kind })),
+      { key: 'other', label: 'Other', plan: 0 },
+    ];
+  };
+  const bucketLabel = key => key === 'other' ? 'Other' : key.startsWith('cat:') ? (cats.find(c => 'cat:' + c.id === key)?.name || 'Removed category') : key;
+
+  // "Sometimes" category pot: what you set aside since it started, minus what you spent from it
+  const pot = (c, ym) => {
+    const from = c.since || now; if (ym < from) return 0;
+    let t = 0; for (let i = idx(from); i <= idx(ym); i++) { const y = fromIdx(i); t += (view(y).cat.find(x => x.id === c.id)?.amt || 0) - (actual(y)['cat:' + c.id] || 0); }
+    return t;
+  };
+
+  // Savings balance at the end of a month: entered balance + monthly deposits + equb payouts + interest
   const balMemo = {};
   const balance = (s, ym) => {
     const key = s.id + ym;
@@ -132,21 +203,22 @@ export function engine(docs) {
     const from = s.balanceAt || now;
     if (ym < from) return (balMemo[key] = s.balance || 0);
     const prev = ym === from ? (s.balance || 0) : balance(s, shift(ym, -1));
-    const amt = view(ym).sav.find(x => x.id === s.id)?.amt || 0;
-    return (balMemo[key] = prev * (1 + (s.rate || 0) / 1200) + amt);
+    const v = view(ym), amt = v.sav.find(x => x.id === s.id)?.amt || 0, pots = sum(v.eqIn.filter(q => q.to === s.id), q => q.pot);
+    return (balMemo[key] = prev * (1 + (s.rate || 0) / 1200) + amt + pots);
   };
+  const target = s => (s.emergency ? Math.round(s.emergency * view(now).essentials / 1000) * 1000 : s.target || 0);
   const goalETA = s => {
-    if (!s.target) return null;
-    if ((s.balance || 0) >= s.target) return 'done';
-    for (let i = 0; i < 240; i++) { const ym = shift(now, i); if (balance(s, ym) >= s.target) return ym; }
+    const t = target(s);
+    if (!t) return null;
+    if ((s.balance || 0) >= t) return 'done';
+    for (let i = 0; i < 240; i++) { const ym = shift(now, i); if (balance(s, ym) >= t) return ym; }
     return null;
   };
 
   const forecast = n => Array.from({ length: n }, (_, i) => {
     const ym = shift(now, i), v = view(ym);
     const bal = sum(savings, s => balance(s, ym));
-    const real = bal / Math.pow(1 + r, i + 1);
-    return { ...v, bal, real };
+    return { ...v, bal, real: bal / Math.pow(1 + r, i + 1) };
   });
 
   // Things that change the picture in the next n months
@@ -156,12 +228,36 @@ export function engine(docs) {
       const e = loanEnd(l); if (e <= idx(now) || e > end) return;
       const s = savings.find(x => x.id === l.after), ym = fromIdx(e);
       const fr = s && view(ym).sav.find(x => x.id === s.id)?.freed.find(x => x.loan.id === l.id);
-      out.push({ ym, ic: 'receipt', text: `${l.name} paid off`, sub: s ? `+${f(fr?.amt ?? pay(l))} ETB/mo to ${s.name}${fr?.share != null ? ` (${(fr.share * 100).toFixed(1)}% of pay)` : ''}` : `Frees ${f(pay(l))} ETB/mo` });
+      out.push({ ym, ic: 'receipt', text: `${l.name} paid off`, sub: s ? `+${f(fr?.amt ?? lastPay(l))} ETB/mo to ${s.name}${fr?.share != null ? ` (${(fr.share * 100).toFixed(1)}% of pay)` : ''}` : `Frees ${f(lastPay(l))} ETB/mo` });
     });
-    savings.forEach(s => { const e = goalETA(s); if (e && e !== 'done' && idx(e) <= end) out.push({ ym: e, ic: 'target', text: `${s.name} goal reached`, sub: `${f(s.target)} ETB` }); });
+    equbs.forEach(q => {
+      if (q.turn && q.turn >= now && idx(q.turn) <= end) { const s = savings.find(x => x.id === q.to); out.push({ ym: q.turn, ic: 'coins', text: `Equb payout: ${q.name}`, sub: `${f(equbPot(q))} ETB${s ? ' → ' + s.name : ' to spend or save'}` }); }
+      const e = shift(equbEnd(q), 1); if (e > now && idx(e) <= end) out.push({ ym: e, ic: 'coins', text: `${q.name} equb ends`, sub: `Frees ${f(equbMonthly(q))} ETB/mo` });
+    });
+    savings.forEach(s => { const e = goalETA(s); if (e && e !== 'done' && idx(e) <= end) out.push({ ym: e, ic: 'target', text: `${s.name} goal reached`, sub: `${f(target(s))} ETB` }); });
     salaries.forEach(s => Object.entries(s.changes || {}).forEach(([ym, a]) => { if (ym > now && idx(ym) <= end) out.push({ ym, ic: 'wallet', text: `${s.name} changes`, sub: `${f(a)} ETB/mo` }); }));
     return out.sort((a, b) => (a.ym < b.ym ? -1 : 1));
   };
 
-  return { list, settings, r, now, view, base, balance, goalETA, forecast, events, itemRate, priceAt, lastPrice, tpl, loans, savings, salaries, pay, loanEnd, share, keys };
+  // Yearly summary (January-December). Months after this one are forecast.
+  const year = y => {
+    const ms = Array.from({ length: 12 }, (_, i) => `${y}-${p2(i + 1)}`).map(ym => {
+      const v = view(ym), a = actual(ym);
+      return { ym, v, act: a, actTotal: sum(Object.values(a)), future: ym > now, logged: (spendByMonth[ym] || []).length };
+    });
+    const by = {};
+    ms.forEach(({ v, act, future }) => {
+      v.rows.forEach(([name, amt, key]) => { const k = key || name; (by[k] ||= { name: key ? bucketLabel(key) : name, plan: 0, act: 0, track: !!key }).plan += amt; });
+      if (!future) Object.entries(act).forEach(([k, amt]) => { (by[k] ||= { name: bucketLabel(k), plan: 0, act: 0, track: true }).act += amt; });
+    });
+    const startBal = sum(savings, s => balance(s, `${y - 1}-12`)), endBal = sum(savings, s => balance(s, `${y}-12`));
+    return {
+      ms, by: Object.values(by).map(b => ({ ...b, track: b.track && b.act > 0 })).sort((a, b) => Math.max(b.plan, b.act) - Math.max(a.plan, a.act)),
+      income: sum(ms, x => x.v.total), tithe: sum(ms, x => x.v.tithe), planned: sum(ms, x => x.v.spent - x.v.saved), saved: sum(ms, x => x.v.saved),
+      loans: sum(ms, x => sum(x.v.loans, l => l.pay)), equb: sum(ms, x => sum(x.v.eq, q => q.pay)),
+      actual: sum(ms.filter(x => !x.future), x => x.actTotal), startBal, endBal, futureFrom: ms.findIndex(x => x.future),
+    };
+  };
+
+  return { list, settings, r, now, view, base, balance, target, goalETA, forecast, events, year, itemRate, priceAt, lastPrice, tpl, loans, savings, salaries, cats, equbs, spends, spendByMonth, actual, buckets, bucketLabel, pot, realAvg, loggedMonths, loanEnd, share, keys, ecLabel };
 }

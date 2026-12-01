@@ -31,6 +31,11 @@ const P = {
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   spark: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  coins: '<circle cx="8" cy="8" r="6"/><path d="M18.1 10.4A6 6 0 1 1 10.3 18"/><path d="M7 6h1v4"/><path d="m16.7 13.9.7.7-2.8 2.8"/>',
+  heart: '<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/>',
+  smile: '<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/>',
+  pie: '<path d="M21.2 15.9A10 10 0 1 1 8 2.8"/><path d="M22 12A10 10 0 0 0 12 2v10z"/>',
+  minus: '<path d="M5 12h14"/>',
   note: '<path d="M4 4h16v12l-4 4H4z"/><path d="M16 20v-4h4"/>',
 };
 export const I = ({ n, s = 20, className }) => <svg className={className} width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: P[n] }} />;
@@ -127,8 +132,8 @@ export const Toggle = ({ on, onChange, title, sub, ic }) =>
   </button>;
 
 // Day-of-month picker (pay day)
-export const DayGrid = ({ value, onChange }) =>
-  <div className="days">{Array.from({ length: 31 }, (_, i) => i + 1).map(d => <button type="button" key={d} className={d === value ? 'on' : ''} onClick={() => onChange(d)}>{d}</button>)}</div>;
+export const DayGrid = ({ value, onChange, max = 31 }) =>
+  <div className="days">{Array.from({ length: max }, (_, i) => i + 1).map(d => <button type="button" key={d} className={d === value ? 'on' : ''} onClick={() => onChange(d)}>{d}</button>)}</div>;
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 // Month picker (YYYY-MM), opens inline
@@ -145,7 +150,7 @@ export function MonthPick({ value, onChange }) {
 }
 
 // Day + time picker. value: 'YYYY-MM-DDTHH:MM' or ''
-export function DateTime({ value, onChange }) {
+export function DateTime({ value, onChange, dateOnly, sub }) {
   const now = new Date();
   const [open, setOpen] = useState(false);
   const [y, setY] = useState(now.getFullYear()), [mo, setMo] = useState(now.getMonth());
@@ -154,20 +159,21 @@ export function DateTime({ value, onChange }) {
   const first = (new Date(y, mo, 1).getDay() + 6) % 7, days = new Date(y, mo + 1, 0).getDate();
   const today = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`;
   const setT = (hh, mm) => onChange(`${value ? value.slice(0, 10) : today}T${hh}:${mm}`);
+  const shown = !value ? 'No reminder' : dateOnly ? new Date(value + 'T12:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   return <div>
-    <button type="button" className={'inp selbtn' + (open ? ' act' : '')} onClick={() => setOpen(!open)}><I n="clock" s={18} /><span className={value ? '' : 'ph'}>{value ? new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'No reminder'}</span>
-      {value ? <span className="clr" role="button" aria-label="Remove reminder" onClick={e => { e.stopPropagation(); onChange(''); setOpen(false); }}><I n="x" s={16} /></span> : <I n="down" s={18} className="chev" />}</button>
+    <button type="button" className={'inp selbtn' + (open ? ' act' : '')} onClick={() => setOpen(!open)}><I n={dateOnly ? 'calendar' : 'clock'} s={18} /><span className={value ? '' : 'ph'}>{shown}{sub && <small>{sub}</small>}</span>
+      {value && !dateOnly ? <span className="clr" role="button" aria-label="Remove reminder" onClick={e => { e.stopPropagation(); onChange(''); setOpen(false); }}><I n="x" s={16} /></span> : <I n="down" s={18} className="chev" />}</button>
     {open && <div className="cal">
       <div className="hd"><button type="button" className="ic" aria-label="Previous month" onClick={() => step(-1)}><I n="left" s={18} /></button><b>{MON[mo]} {y}</b><button type="button" className="ic" aria-label="Next month" onClick={() => step(1)}><I n="right" s={18} /></button></div>
       <div className="gd">{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <span key={i}>{d}</span>)}
         {Array.from({ length: first }, (_, i) => <i key={'b' + i} />)}
-        {Array.from({ length: days }, (_, i) => { const v = `${y}-${p2(mo + 1)}-${p2(i + 1)}`; return <button type="button" key={i} className={'c' + (value?.slice(0, 10) === v ? ' on' : '') + (v === today ? ' td' : '')} onClick={() => onChange(`${v}T${h}:${mi}`)}>{i + 1}</button>; })}</div>
-      <div className="tm">
+        {Array.from({ length: days }, (_, i) => { const v = `${y}-${p2(mo + 1)}-${p2(i + 1)}`; return <button type="button" key={i} className={'c' + (value?.slice(0, 10) === v ? ' on' : '') + (v === today ? ' td' : '')} onClick={() => { if (dateOnly) { onChange(v); setOpen(false); } else onChange(`${v}T${h}:${mi}`); }}>{i + 1}</button>; })}</div>
+      {!dateOnly && <div className="tm">
         <Select value={h} options={Array.from({ length: 24 }, (_, i) => p2(i))} onChange={v => setT(v, mi)} />
         <b>:</b>
         <Select value={mi} options={Array.from({ length: 12 }, (_, i) => p2(i * 5))} onChange={v => setT(h, v)} />
         <button type="button" className="sm" onClick={() => setOpen(false)}>Done</button>
-      </div>
+      </div>}
     </div>}
   </div>;
 }
@@ -220,6 +226,23 @@ export function BalanceChart({ data, events = [] }) {
       {data.map((d, i) => evAt.has(d.ym) && <circle key={d.ym} cx={x(i)} cy={y(d.bal)} r="5" className="ev" />)}
       {h && <><line x1={x(hi)} x2={x(hi)} y1={pt} y2={H - pb} className="xh" /><circle cx={x(hi)} cy={y(h.bal)} r="5" className="dot" /></>}
       {data.map((d, i) => (i % Math.ceil(data.length / 4) === 0 || i === data.length - 1) && <text key={d.ym} x={x(i)} y={H - 6} textAnchor={i === 0 ? 'start' : i === data.length - 1 ? 'end' : 'middle'}>{short(d.ym)}</text>)}
+    </svg>
+  </div>;
+}
+
+// Monthly bars (single series). Faded bars = forecast months.
+export function Bars({ data, unit = 'ETB' }) {
+  const [hi, setHi] = useState(null);
+  const W = 340, H = 140, pb = 20, pt = 8, max = Math.max(1, ...data.map(d => d.v)) * 1.1, bw = W / data.length;
+  const h = hi != null ? data[hi] : null;
+  return <div className="chart">
+    <div className="tip">{h ? <><b>{f(h.v)} {unit}</b><small>{h.tip}</small></> : <><b>{f(data.reduce((a, d) => a + d.v, 0))} {unit}</b><small>for the year · tap a bar</small></>}</div>
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Spending by month" onPointerLeave={() => setHi(null)}>
+      <line x1="0" x2={W} y1={H - pb} y2={H - pb} className="axis" />
+      {data.map((d, i) => { const bh = (H - pb - pt) * d.v / max; return <g key={i} onPointerEnter={() => setHi(i)} onPointerDown={() => setHi(i)}>
+        <rect x={i * bw} y={pt} width={bw} height={H - pb - pt} fill="transparent" />
+        <path d={`M${i * bw + 4},${H - pb}v${-Math.max(0, bh - 4)}a4,4 0 0 1 4,-4h${bw - 16}a4,4 0 0 1 4,4v${Math.max(0, bh - 4)}z`} className={'br' + (d.faint ? ' faint' : '') + (hi === i ? ' on' : '')} style={bh < 5 ? { display: 'none' } : null} />
+        <text x={i * bw + bw / 2} y={H - 5} textAnchor="middle">{d.l}</text></g>; })}
     </svg>
   </div>;
 }

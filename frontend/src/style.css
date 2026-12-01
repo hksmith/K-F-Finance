@@ -222,3 +222,30 @@ nav .fab.on{box-shadow:0 0 0 6px #0c1826,0 0 0 9px #3d9bff55,0 8px 24px #3d9bffa
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);z-index:60;background:#e8f3ff;color:#0a1a2e;font-weight:700;font-size:14px;padding:12px 18px;border-radius:14px;box-shadow:0 10px 30px #0008;animation:up2 .25s ease-out;max-width:calc(100% - 32px);text-align:center}
 @keyframes up2{from{opacity:0;transform:translate(-50%,10px)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---------- v3: spending log, equb, loans schedule, year ---------- */
+.bd.bad{background:#ff6b7022;color:var(--bad)}
+.bar i.bad,.meter i.bad{background:var(--bad)}
+.meter.one{margin:2px 0 12px}
+.today{background:radial-gradient(120% 140% at 0% 0%,#1d6fd144,transparent 60%),linear-gradient(160deg,#223146,#17222e)}
+.big{font-size:24px;letter-spacing:-.5px;white-space:nowrap}.big em{font-size:13px;color:var(--m);font-style:normal;font-weight:600}
+.hint{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--t2);margin:6px 0 4px;line-height:1.45}
+.hint svg{margin-top:2px;flex:none}.hint.ok svg{color:var(--g)}.hint.warn svg{color:var(--warn)}
+.row2{display:flex;gap:10px;margin-top:12px}.row2 button{flex:1}
+.of{display:inline;font-size:11px;color:var(--m);font-weight:600}
+.pot{margin-top:4px;font-size:11px}
+.dayg+.dayg{margin-top:6px}
+.dayh{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:12px;background:#ffffff07;font-weight:700;font-size:13px}
+.dayh small{display:inline;margin-left:8px}
+.sched{display:flex;flex-direction:column;gap:6px;max-height:300px;overflow:auto;padding-right:2px}
+.schr{display:grid;grid-template-columns:64px 1fr;align-items:center;gap:10px}.schr>span{font-size:13px;font-weight:700;color:var(--t2)}
+.schr .inp{height:46px}
+.inp.ro{background:#ffffff06;border-style:dashed;cursor:default}.inp.ro b{flex:1;font-size:16px}
+.emg{display:flex;gap:14px;align-items:center}.emg .ring{flex:0 0 130px;padding:10px}.emg>div{flex:1}.emg>div small{margin-top:6px;line-height:1.45}
+.foldr{display:flex;align-items:center;gap:8px}
+.nextpay.nudge{border-color:var(--warn);background:linear-gradient(135deg,#f5c45126,#f5c4510a)}
+.nextpay .muted{font-size:12px}
+.selbtn>span small{display:block;font-size:11px}
+.chart .br{fill:var(--acc)}.chart .br.faint{fill:#3d9bff55}.chart .br.on{fill:#7cbcff}
+.chart .br.faint.on{fill:#3d9bff99}
+.hero h1.g{color:var(--g)}

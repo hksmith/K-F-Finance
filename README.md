@@ -17,3 +17,16 @@ Open the site on each phone → "Add to Home Screen". Open it once online before
 - Loans: choose a savings goal to receive the payment once the loan is paid off (same % of take-home pay).
 - Plans → Forecast: 12/24-month savings projection with interest, inflation (Settings), per-item grocery price trends, likely ranges and goal dates.
 - No backend changes needed (new doc types `salary` and `setting` use the same sync).
+
+## What's new (v3)
+- Navigation: Home · Budget (Income / Costs / Savings) · **Spend** (centre button) · Insights (Forecast / Year summary) · To-do.
+- **Spending log**: add what you both spent each day (Save + next for quick entry, or "Spent nothing"). Compared against the plan, with a month-end pace estimate.
+- **End-of-day reminder**: the server pushes "How much did you spend today?" at the time set in Settings (Addis Ababa time), only to whoever hasn't logged that day. Tapping it opens the add screen. Needs reminders turned on in To-do on each phone.
+- **Salaries by Ethiopian or Gregorian date** (e.g. Hidar 23). Each Gregorian month gets exactly one paycheck; a payday on the last day of a month counts for the next.
+- **Loans**: same amount every month, or set each month's payment yourself.
+- **Equb**: monthly/weekly contribution, members, our turn month, where the payout goes.
+- **"Sometimes" categories** (social, entertainment): set aside monthly; unused money stays in the pot.
+- **Emergency fund**: mark a savings goal; target = 3/6/12 months of your real costs.
+- **Year summary**: income, logged vs planned spending, savings growth, loans, equb.
+- "Where the money goes" is closed by default.
+- New doc types: `spend`, `equb` (no migration needed). Backend: new `Meta` collection for reminder bookkeeping.
