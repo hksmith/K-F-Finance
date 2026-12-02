@@ -61,20 +61,32 @@ export default function App() {
 
   // Next pay day this month
   const today = new Date().getDate();
-  const nextPay = isNow && V.inc.sal.flatMap(s => s.dates.filter(d => d.day >= today && !s.got).map(d => ({ ...s, day: d.day, ec: d.ec }))).sort((a, b) => a.day - b.day)[0];
+  const nextPay = isNow && V.inc.sal.filter(s => !s.got && s.amt > 0).flatMap(s => s.dates.slice(0, 1).map(d => ({ ...s, day: d.day ?? 0, ec: d.ec }))).sort((a, b) => a.day - b.day)[0];
 
   // Spending this month (from the log)
   const actual = sum(Object.values(E.actual(ym)));
   const spendPlan = sum(E.buckets(ym).filter(b => b.key !== 'Rent'), b => b.plan);
   const loggedToday = (E.spendByMonth[now] || []).some(s => s.date === todayISO());
   // Money free right now (this month): income that has arrived, minus 10%, minus what goes to savings/loans/equb, minus logged spending
-  const arrived = s => s.got || s.dates.some(d => d.early || (d.day != null && d.day <= today));
+  const arrived = s => s.got; // pay day is only the expected date; it counts once you tap "Mark received"
   const inSoFar = sum(V.inc.sal.filter(arrived), s => s.amt) + sum(m.incomes, i => i.amount);
   const toCome = V.inc.sal.filter(s => !arrived(s) && s.amt > 0);
-  const moved = V.saved + sum(V.loans, l => l.pay) + sum(V.eq, q => q.pay);
-  const freeNow = inSoFar * (1 - TITHE) + V.eqFree - moved - actual;
-  const stillBudgeted = sum(E.buckets(ym), b => Math.max(0, b.plan - (E.actual(ym)[b.key] || 0)));
-  const endOfMonth = freeNow + sum(toCome, s => s.amt) * (1 - TITHE) - stillBudgeted;
+  // Money right now: what has come in (marked received, after 10%) minus what has gone out (logged spending + costs marked paid)
+  const act = E.actual(ym), bks = E.buckets(ym);
+  const paidExtra = sum(bks.filter(b => m.paid[b.key]), b => Math.max(0, b.plan - (act[b.key] || 0))); // ticked as paid but not logged
+  const isMove = x => x.key.startsWith('loan:') || x.key.startsWith('equb:') || x.saving;
+  const paidLE = sum(V.payables.filter(x => x.paid && isMove(x)), x => x.amt);
+  const received = inSoFar * (1 - TITHE) + V.eqFree;
+  const outSoFar = actual + paidExtra + paidLE;
+  const inHand = received - outSoFar;
+  // Still promised this month: savings, unpaid loans/equb, and what's left in each budget that isn't paid yet
+  const unsaved = sum(V.payables.filter(x => !x.paid && x.saving), x => x.amt);
+  const unpaidLE = sum(V.payables.filter(x => !x.paid && (x.key.startsWith('loan:') || x.key.startsWith('equb:'))), x => x.amt);
+  const stillBudgeted = sum(bks.filter(b => !m.paid[b.key]), b => Math.max(0, b.plan - (act[b.key] || 0)));
+  const promised = unsaved + unpaidLE + stillBudgeted;
+  const coming = sum(toCome, s => s.amt) * (1 - TITHE);
+  const endOfMonth = inHand + coming - promised;
+  const dueBills = V.payables.filter(x => !x.paid && !x.key.startsWith('loan:') && !x.key.startsWith('equb:'));
   const items = m.groceries || [];
   const asbSpent = (E.actual(ym).Asbeza || 0) + sum(items.filter(g => g.checked && !g.sid), g => (g.unit === 'birr' ? g.price : (g.qty || 1) * g.price));
   const asbLeft = V.budget - asbSpent;
@@ -85,7 +97,8 @@ export default function App() {
   if (V.net > 0) {
     const sr = pc(V.saved, V.net);
     if (V.left < 0) tips.push(['bad', `You've planned ${f(-V.left)} ETB more than you have. Trim a category or move a saving date.`]);
-    if (E.savings.length && sr < 20) tips.push(['warn', `You're saving ${sr.toFixed(0)}% of take-home pay. Many planners aim for 20% (${f(V.net * 0.2)} ETB).`]);
+    const gap = V.net * 0.2 - V.saved;
+    if (E.savings.length && gap > Math.max(500, V.net * 0.01)) tips.push(['warn', `You're saving ${Math.floor(sr)}% of take-home pay. Many planners aim for 20%: ${f(gap)} ETB more a month would get you there.`]);
     if (!emg) tips.push(['warn', `No emergency fund yet. 3 months of your costs is about ${f(Math.round(ess * 3 / 1000) * 1000)} ETB. Set it up in Budget → Savings.`]);
     if (V.left > V.net * 0.1) tips.push(['ok', `${f(V.left)} ETB has no job yet. Give it one: a goal, or the emergency fund.`]);
     const lp = sum(V.loans, l => l.pay);
@@ -118,15 +131,20 @@ export default function App() {
         {V.eqFree > 0 && <div className="range">Includes your equb payout of {f(V.eqFree)} ETB.</div>}
       </div>
 
-      {isNow && <Card title="Money free right now" action={<span className="muted">{new Date().toLocaleDateString('en', { month: 'short', day: 'numeric' })}</span>}>
-        <div className="cash"><b className={freeNow < 0 ? 'neg' : ''}>{f(freeNow)}<em> ETB</em></b>
+      {isNow && <Card title="Money right now" action={<span className="muted">{new Date().toLocaleDateString('en', { month: 'short', day: 'numeric' })}</span>}>
+        <div className="cash"><small>In hand</small><b className={inHand < 0 ? 'neg' : ''}>{f(inHand)}<em> ETB</em></b>
           <div className="cashl">
-            <span><span>Income received so far, after 10%</span><b>{f(inSoFar * (1 - TITHE) + V.eqFree)}</b></span>
-            <span><span>Savings, loans &amp; equb this month</span><b>−{f(moved)}</b></span>
-            <span><span>Spent so far (logged)</span><b>−{f(actual)}</b></span>
+            <span><span>Received this month (after 10%)</span><b>+{f(received)}</b></span>
+            <span><span>Spent, paid &amp; saved so far</span><b>−{f(outSoFar)}</b></span>
           </div>
-          {toCome.length > 0 && <p className="hint"><I n="calendar" s={16} />Still coming: {toCome.map(s => `${s.owner}'s ${s.name.toLowerCase()} ${f(s.amt)}${s.dates[0]?.day ? ` on the ${ord(s.dates[0].day)}` : ''}`).join(', ')}.</p>}
-          <p className={'hint ' + (endOfMonth < 0 ? 'warn' : 'ok')}><I n={endOfMonth < 0 ? 'trend' : 'check'} s={16} />If the rest of the month goes to plan ({f(stillBudgeted)} still budgeted), you'll end with about <b>{f(endOfMonth)} ETB</b>.</p>
+          <div className="cashl promised">
+            <span><span>Still promised this month</span><b>{f(promised)}</b></span>
+            {unsaved > 0 && <span className="sub2"><span>Savings not moved yet</span><b>{f(unsaved)}</b></span>}
+            {unpaidLE > 0 && <span className="sub2"><span>Loans &amp; equb not paid yet</span><b>{f(unpaidLE)}</b></span>}
+            {stillBudgeted > 0 && <span className="sub2"><span>Bills &amp; budgets not used yet</span><b>{f(stillBudgeted)}</b></span>}
+          </div>
+          {toCome.length > 0 && <p className="hint"><I n="calendar" s={16} />Not received yet: {toCome.map(s => { const d = s.dates[0]?.day; return `${s.owner}'s ${s.name.toLowerCase()} ${f(s.amt)}${d ? (d < today ? ` (expected the ${ord(d)}, late)` : d === today ? ' (expected today)' : ` (expected the ${ord(d)})`) : ''}`; }).join(', ')}. Tap "Mark received" in Budget → Income when it arrives.</p>}
+          <p className={'hint ' + (endOfMonth < 0 ? 'warn' : 'ok')}><I n={endOfMonth < 0 ? 'trend' : 'check'} s={16} />When everything comes in and is paid as planned, you'll end the month with about <b>{f(endOfMonth)} ETB</b>.</p>
         </div>
       </Card>}
 
@@ -139,7 +157,17 @@ export default function App() {
           <span className="bar mini"><i className={asbLeft < 0 ? 'bad' : ''} style={{ width: Math.min(100, asbSpent / V.budget * 100) + '%' }} /></span></span>
         <span className="r"><b>{items.filter(g => g.checked).length}/{items.length}</b><small>items bought</small></span></button>}
 
-      {nextPay && <button className="nextpay" onClick={() => setTab('budget')}><Badge n="calendar" /><span><small>Next money in</small><b>{nextPay.name} · {nextPay.owner}</b></span><span className="r"><b>{f(nextPay.per)}</b><small>{nextPay.day === today ? 'today' : `in ${nextPay.day - today} day${nextPay.day - today > 1 ? 's' : ''}`} · {nextPay.ec ? ecLabel(nextPay.ec) : ord(nextPay.day)}</small></span></button>}
+      {ym <= now && (V.payables.length + V.inc.sal.length) > 0 && (() => {
+        const items = [...V.inc.sal.filter(x => x.amt > 0).map(x => ({ name: `${x.owner}'s salary`, done: x.got, word: 'received' })), ...V.payables.map(x => ({ name: x.name, done: x.paid, word: x.saving ? 'saved' : 'paid' }))];
+        const done = items.filter(x => x.done).length, left = items.filter(x => !x.done);
+        return <Card title={`${isNow ? 'This month' : label(ym).split(' ')[0]}: ${done} of ${items.length} done`} action={<button className="lnk" onClick={() => setTab('budget')}>Open<I n="right" s={16} /></button>}>
+          <div className="bar"><i className={done === items.length ? 'g' : ''} style={{ width: done / items.length * 100 + '%' }} /></div>
+          {left.length ? <p className="hint"><I n="tasks" s={16} />Not done yet: {left.slice(0, 5).map(x => x.name).join(', ')}{left.length > 5 ? ` and ${left.length - 5} more` : ''}. Mark them in Budget as they happen.</p>
+            : <p className="hint ok"><I n="check" s={16} />Everything received, paid and saved. 🎉</p>}
+        </Card>;
+      })()}
+
+      {nextPay && <button className={'nextpay' + (nextPay.day < today ? ' nudge' : '')} onClick={() => setTab('budget')}><Badge n="calendar" /><span><small>{nextPay.day < today ? 'Waiting for (late)' : 'Next money in'}</small><b>{nextPay.name} · {nextPay.owner}</b></span><span className="r"><b>{f(nextPay.per)}</b><small>{nextPay.day < today ? `expected ${nextPay.ec ? ecLabel(nextPay.ec) : 'the ' + ord(nextPay.day)}` : `${nextPay.day === today ? 'expected today' : `in ${nextPay.day - today} day${nextPay.day - today > 1 ? 's' : ''}`} · ${nextPay.ec ? ecLabel(nextPay.ec) : ord(nextPay.day)}`}</small></span></button>}
 
       <div className="stats">
         <div><small>Income</small><b>{f(V.total)}</b></div>

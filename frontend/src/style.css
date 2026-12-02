@@ -286,3 +286,6 @@ nav .fab.on{box-shadow:0 0 0 6px #0c1826,0 0 0 9px #3d9bff55,0 8px 24px #3d9bffa
 .cashl{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
 .cashl>span{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--t2);padding:5px 0;border-top:1px solid var(--line)}
 .hint{display:block;position:relative;padding-left:24px}.hint>svg{position:absolute;left:0;top:1px;margin:0}
+.cash>small{font-size:12px}
+.cashl.promised{margin-top:8px}.cashl.promised>span:first-child{color:var(--t);font-weight:700}
+.cashl .sub2{padding:3px 0 3px 12px;border-top:0;font-size:12px;color:var(--m)}

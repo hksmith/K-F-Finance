@@ -107,7 +107,7 @@ export function engine(docs) {
     return Math.round(l.p * Math.pow(1 + itemRate(name), Math.max(0, idx(ym) - l.i)) * 100) / 100;
   };
 
-  const norm = x => ({ incomes: [], fixed: {}, savings: {}, cats: {}, sal: {}, got: {}, ...x });
+  const norm = x => ({ incomes: [], fixed: {}, savings: {}, cats: {}, sal: {}, got: {}, paid: {}, ...x });
   // A month with nothing saved starts from the latest earlier month. Future months get prices grown by inflation.
   const baseMemo = {};
   const base = ym => {
@@ -198,7 +198,15 @@ export function engine(docs) {
     const pricey = sum(BILLS.filter(k => PRICEY.has(k)), k => m.fixed[k]) + asb;
     const k = idx(ym) - idx(now);
     const band = k > 0 ? pricey * VOL * Math.sqrt(k) + sum(cat.filter(c => c.kind === 'sometimes'), c => c.amt * 0.5) * Math.min(1, k / 3) : 0;
-    return (viewMemo[ym] = { ym, ...b, m, inc, total: inc.total, tithe, net, loans: activeLoans, eq, eqIn, eqFree, sav, cat, groc, budget, asb, bought, rows, spent, saved, essentials, left: net - spent + eqFree, band, ahead: k });
+    // Monthly costs you can tick as paid (bills, loans, equb, every-month categories)
+    const payables = [
+      ...BILLS.filter(k => (m.fixed[k] || 0) > 0).map(k => ({ key: k, name: k, amt: m.fixed[k] })),
+      ...activeLoans.map(l => ({ key: 'loan:' + l.id, name: l.name, amt: l.pay })),
+      ...eq.map(q => ({ key: 'equb:' + q.id, name: q.name, amt: q.pay })),
+      ...cat.filter(c => c.kind !== 'sometimes' && c.amt > 0).map(c => ({ key: 'cat:' + c.id, name: c.name, amt: c.amt })),
+      ...sav.filter(x => x.amt > 0).map(x => ({ key: 'sav:' + x.id, name: x.name, amt: x.amt, saving: true })),
+    ].map(x => ({ ...x, paid: !!m.paid[x.key] }));
+    return (viewMemo[ym] = { ym, ...b, m, inc, total: inc.total, tithe, net, loans: activeLoans, payables, unpaid: sum(payables.filter(x => !x.paid), x => x.amt), eq, eqIn, eqFree, sav, cat, groc, budget, asb, bought, rows, spent, saved, essentials, left: net - spent + eqFree, band, ahead: k });
   };
 
   // Things you can log spending against (planned lines that are real spending, not transfers)

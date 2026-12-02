@@ -49,3 +49,16 @@ Open the site on each phone → "Add to Home Screen". Open it once online before
 - Finished loans, equbs, short-term savings and ended costs disappear from the months after they finish (go back to an earlier month to edit or delete them).
 - Chips (small labels) have more padding and wrap cleanly.
 - Equb chip says "Collected" / "Our turn this month" relative to the month you're viewing.
+
+## v8
+- **Mark paid** on monthly costs (bills, loans, equb, every-month categories), like "Mark received" on salaries. Card headers show "3/7 paid · 6,750 to pay". Only for this month and earlier.
+- "Money free right now" counts a cost ticked as paid as spent (without double counting if it was also logged) and lists what isn't paid yet.
+
+## v9
+- Salaries count as received **only after "Mark received"**. The pay day is just the expected date; a passed pay day shows "Waiting for (late)".
+- Home card renamed **Money right now**: *In hand* = received this month (after 10%) − spent & paid so far; *Still promised* = savings + unpaid loans/equb + unused bills/budgets; plus an end-of-month estimate.
+
+## v10
+- **Mark saved** on every saving (including the emergency fund) for this month and earlier. Saved amounts move from "Still promised" to "Spent, paid & saved" in Money right now.
+- Home **checklist**: "This month: 3 of 14 done" — salaries received, costs/loans/equb paid, savings saved — with what's not done yet.
+- "Worth a look" savings tip only shows when you're meaningfully below 20% (more than 1% of pay or 500 ETB short) and says how much more is needed.
