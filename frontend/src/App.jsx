@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useData, uid, API } from './store';
-import { engine, f, nowYM, idx, shift, label, short, ord, daysIn, todayISO, sum } from './calc';
+import { engine, f, nowYM, idx, shift, label, short, ord, daysIn, todayISO, sum, skind, TITHE } from './calc';
 import { ecToday, ecLabel } from './ethiopian';
 import { I, Logo, Badge, Card, Row, Ck, Empty, Field, Text, Money, Select, Seg, Toggle, DateTime, Sheet, Ring, BalanceChart, useToast } from './ui';
 import { Budget, IncomeSheet, GrocerySheet, LoanSheet, EqubSheet, GoalSheet, FI } from './budget';
@@ -67,10 +67,18 @@ export default function App() {
   const actual = sum(Object.values(E.actual(ym)));
   const spendPlan = sum(E.buckets(ym).filter(b => b.key !== 'Rent'), b => b.plan);
   const loggedToday = (E.spendByMonth[now] || []).some(s => s.date === todayISO());
+  // Money free right now (this month): income that has arrived, minus 10%, minus what goes to savings/loans/equb, minus logged spending
+  const arrived = s => s.got || s.dates.some(d => d.early || (d.day != null && d.day <= today));
+  const inSoFar = sum(V.inc.sal.filter(arrived), s => s.amt) + sum(m.incomes, i => i.amount);
+  const toCome = V.inc.sal.filter(s => !arrived(s) && s.amt > 0);
+  const moved = V.saved + sum(V.loans, l => l.pay) + sum(V.eq, q => q.pay);
+  const freeNow = inSoFar * (1 - TITHE) + V.eqFree - moved - actual;
+  const stillBudgeted = sum(E.buckets(ym), b => Math.max(0, b.plan - (E.actual(ym)[b.key] || 0)));
+  const endOfMonth = freeNow + sum(toCome, s => s.amt) * (1 - TITHE) - stillBudgeted;
   const items = m.groceries || [];
   const asbSpent = (E.actual(ym).Asbeza || 0) + sum(items.filter(g => g.checked && !g.sid), g => (g.unit === 'birr' ? g.price : (g.qty || 1) * g.price));
   const asbLeft = V.budget - asbSpent;
-  const emg = E.savings.find(s => s.emergency);
+  const emg = E.savings.find(s => skind(s) === 'emergency');
   const emgBal = emg && E.balance(emg, now), ess = E.view(now).essentials;
 
   const tips = [];
@@ -78,7 +86,7 @@ export default function App() {
     const sr = pc(V.saved, V.net);
     if (V.left < 0) tips.push(['bad', `You've planned ${f(-V.left)} ETB more than you have. Trim a category or move a saving date.`]);
     if (E.savings.length && sr < 20) tips.push(['warn', `You're saving ${sr.toFixed(0)}% of take-home pay. Many planners aim for 20% (${f(V.net * 0.2)} ETB).`]);
-    if (!emg) tips.push(['warn', `No emergency fund yet. 3 months of your costs is about ${f(Math.round(ess * 3 / 1000) * 1000)} ETB. Mark a savings goal as the emergency fund.`]);
+    if (!emg) tips.push(['warn', `No emergency fund yet. 3 months of your costs is about ${f(Math.round(ess * 3 / 1000) * 1000)} ETB. Set it up in Budget → Savings.`]);
     if (V.left > V.net * 0.1) tips.push(['ok', `${f(V.left)} ETB has no job yet. Give it one: a goal, or the emergency fund.`]);
     const lp = sum(V.loans, l => l.pay);
     if (pc(lp, V.net) > 30) tips.push(['warn', `Loans take ${pc(lp, V.net).toFixed(0)}% of take-home pay. Avoid new loans until one finishes.`]);
@@ -110,6 +118,18 @@ export default function App() {
         {V.eqFree > 0 && <div className="range">Includes your equb payout of {f(V.eqFree)} ETB.</div>}
       </div>
 
+      {isNow && <Card title="Money free right now" action={<span className="muted">{new Date().toLocaleDateString('en', { month: 'short', day: 'numeric' })}</span>}>
+        <div className="cash"><b className={freeNow < 0 ? 'neg' : ''}>{f(freeNow)}<em> ETB</em></b>
+          <div className="cashl">
+            <span><span>Income received so far, after 10%</span><b>{f(inSoFar * (1 - TITHE) + V.eqFree)}</b></span>
+            <span><span>Savings, loans &amp; equb this month</span><b>−{f(moved)}</b></span>
+            <span><span>Spent so far (logged)</span><b>−{f(actual)}</b></span>
+          </div>
+          {toCome.length > 0 && <p className="hint"><I n="calendar" s={16} />Still coming: {toCome.map(s => `${s.owner}'s ${s.name.toLowerCase()} ${f(s.amt)}${s.dates[0]?.day ? ` on the ${ord(s.dates[0].day)}` : ''}`).join(', ')}.</p>}
+          <p className={'hint ' + (endOfMonth < 0 ? 'warn' : 'ok')}><I n={endOfMonth < 0 ? 'trend' : 'check'} s={16} />If the rest of the month goes to plan ({f(stillBudgeted)} still budgeted), you'll end with about <b>{f(endOfMonth)} ETB</b>.</p>
+        </div>
+      </Card>}
+
       {isNow && <button className={'nextpay' + (!loggedToday && new Date().getHours() >= 18 ? ' nudge' : '')} onClick={() => { setTab('spend'); if (!loggedToday) open('spend', null); }}>
         <Badge n="receipt" tone={actual > spendPlan ? 'bad' : ''} /><span><small>Really spent this month</small><b>{f(actual)} <span className="muted">of {f(spendPlan)} planned</span></b></span>
         <span className="r"><b>{loggedToday ? <><I n="check" s={14} /> Today</> : 'Log today'}</b><small>{loggedToday ? 'logged' : 'tap to add'}</small></span></button>}
@@ -129,7 +149,7 @@ export default function App() {
 
       {emg && <Card title="Emergency fund" action={<button className="lnk" onClick={() => open('goal', { t: 'saving', id: emg.id })}>Edit<I n="right" s={16} /></button>}>
         <div className="emg"><Ring pct={pc(emgBal, E.target(emg))} title={`${(emgBal / Math.max(1, ess)).toFixed(1)} months`} sub="of costs covered" tone="g" />
-          <div><b>{f(emgBal)} <span className="muted">of {f(E.target(emg))} ETB</span></b><small>Target: {emg.emergency} months × {f(ess)} ETB of monthly costs. {E.goalETA(emg) === 'done' ? 'Reached!' : E.goalETA(emg) ? `Reached ~${label(E.goalETA(emg))}.` : ''}</small></div></div>
+          <div><b>{f(emgBal)} <span className="muted">of {f(E.target(emg))} ETB</span></b><small>Target: {emg.emergency || 3} months × {f(ess)} ETB of monthly costs. {E.goalETA(emg) === 'done' ? 'Reached!' : E.goalETA(emg) ? `Reached ~${label(E.goalETA(emg))}.` : ''}</small></div></div>
       </Card>}
 
       {tips.length > 0 && <Card title="Worth a look">{tips.map(([t, s], i) => <div key={i} className={'tipr ' + t}><I n={t === 'ok' ? 'spark' : t === 'bad' ? 'x' : 'trend'} s={16} /><span>{s}</span></div>)}</Card>}

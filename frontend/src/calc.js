@@ -56,6 +56,13 @@ export const equbEnd = q => shift(q.start, equbMonths(q) - 1);
 export const equbPot = q => q.amount * q.members;
 export const equbOn = (q, ym) => ym >= q.start && ym <= equbEnd(q);
 
+// ---------- savings & "where freed money goes" ----------
+export const skind = s => s.kind || (s.emergency ? 'emergency' : 'ongoing');
+export const sOn = (s, ym) => ym >= (s.start || '0000-01') && (!s.end || ym <= s.end);
+// Where money goes when something ends: [{ to: savingId, share: 0..1 }]. Old data stored a single id.
+export const afterList = x => (Array.isArray(x?.after) ? x.after.filter(a => a.to && a.share > 0) : x?.after ? [{ to: x.after, share: 1 }] : []);
+export const fundList = s => (s.fund || []).filter(a => a.from && a.amt > 0);
+
 export function engine(docs) {
   const list = t => Object.entries(docs[t] || {}).map(([id, v]) => ({ id, ...v }));
   const settings = { inflation: 15, remind: true, remindAt: '21:00', ...(docs.setting?.main || {}) };
@@ -72,7 +79,8 @@ export function engine(docs) {
   const actual = ym => { const o = {}; (spendByMonth[ym] || []).forEach(s => { if (s.amount > 0) { const b = s.bucket === 'Groceries' ? 'Asbeza' : s.bucket; o[b] = (o[b] || 0) + s.amount; } }); return o; };
   // Past months where you were actually logging (5+ entries) - only these are trusted for averages
   const loggedMonths = Object.keys(spendByMonth).filter(k => k < now && spendByMonth[k].length >= 5).sort();
-  const realAvg = bucket => { const ms = loggedMonths.slice(-3); return ms.length >= 2 ? sum(ms, k => actual(k)[bucket] || 0) / ms.length : null; };
+  // Only trust a category's real average once it has actually been logged in at least 2 of those months
+  const realAvg = bucket => { const ms = loggedMonths.slice(-3); return ms.length >= 2 && ms.filter(k => actual(k)[bucket] > 0).length >= 2 ? sum(ms, k => actual(k)[bucket] || 0) / ms.length : null; };
 
   // ---------- grocery price trends ----------
   const hist = {};
@@ -134,11 +142,20 @@ export function engine(docs) {
 
   const loanEnd = l => idx(l.start) + l.months; // first month with no payment
   const lastPay = l => loanPlan(l).at(-1) || 0;
-  // A paid-off loan hands its last payment to a savings goal as the same % of take-home pay it used to take.
+  // A paid-off loan hands its last payment on as the same % of take-home pay it used to take.
   const share = l => { const n = netOf(shift(l.start, l.months - 1)); return n > 0 ? lastPay(l) / n : null; };
-  const freed = (s, ym, since) => loans
-    .filter(l => l.after === s.id && loanEnd(l) <= idx(ym) && (!since || loanEnd(l) > idx(since)))
-    .map(l => { const sh = share(l); return { loan: l, share: sh, amt: sh != null ? sh * netOf(ym) : lastPay(l) }; });
+  // Everything that ends and frees money: loans, equb, short-term savings, costs with an end month.
+  // A short-term saving frees only the part that came from left-over money; the parts cut from other savings simply go back to them.
+  const enders = [
+    ...loans.map(l => ({ id: l.id, name: l.name, what: 'loan', verb: 'paid off', end: loanEnd(l), after: afterList(l), amt: ym => { const sh = share(l); return sh != null ? sh * netOf(ym) : lastPay(l); }, pct: () => share(l) })),
+    ...equbs.map(q => ({ id: q.id, name: q.name, what: 'equb', verb: 'ends', end: idx(equbEnd(q)) + 1, after: afterList(q), amt: () => equbMonthly(q) })),
+    ...savings.filter(x => x.end).map(x => ({ id: x.id, name: x.name, what: 'saving', verb: 'is done', end: idx(x.end) + 1, after: afterList(x), amt: () => Math.max(0, atMonth(x, x.end).amount - sum(fundList(x), a => a.amt)) })),
+    ...cats.filter(c => c.end).map(c => ({ id: c.id, name: c.name, what: 'cost', verb: 'ends', end: idx(c.end) + 1, after: afterList(c), amt: () => atMonth(c, c.end).amount })),
+  ];
+  const freed = (s, ym, since) => enders.flatMap(e => e.after.filter(a => a.to === s.id && e.end <= idx(ym) && (!since || e.end > idx(since)))
+    .map(a => ({ src: e, amt: e.amt(ym) * a.share, part: a.share, pct: e.pct?.() })));
+  // Money cut from saving x this month to fund other savings that are running
+  const cutsFrom = (x, ym) => savings.filter(s => s.id !== x.id && sOn(s, ym)).flatMap(s => fundList(s).filter(a => a.from === x.id).map(a => ({ by: s, amt: a.amt })));
 
   const catPlan = (c, ym, m) => {
     const over = m.cats[c.id], ch = atMonth(c, ym);
@@ -159,11 +176,12 @@ export function engine(docs) {
     const eqIn = equbs.filter(q => q.turn === ym).map(q => ({ ...q, pot: equbPot(q) }));
     const eqFree = sum(eqIn.filter(q => !savings.some(s => s.id === q.to)), q => q.pot);
     const sav = savings.map(s => {
-      const { amount, since } = atMonth(s, ym), fr = freed(s, ym, since);
-      const auto = amount + sum(fr, x => x.amt), over = m.savings[s.id];
-      return { ...s, base: amount, freed: fr, auto, amt: over ?? auto, over: over != null };
+      const on = sOn(s, ym), status = on ? 'on' : ym < (s.start || '') ? 'planned' : 'done';
+      const { amount, since } = atMonth(s, ym), fr = on ? freed(s, ym, since) : [], cuts = on ? cutsFrom(s, ym) : [];
+      const auto = on ? Math.max(0, amount + sum(fr, x => x.amt) - sum(cuts, x => x.amt)) : 0, over = on ? m.savings[s.id] : null;
+      return { ...s, kind: skind(s), on, status, base: amount, freed: fr, cuts, auto, amt: over ?? auto, over: over != null };
     });
-    const cat = cats.map(c => ({ ...c, ...catPlan(c, ym, m) }));
+    const cat = cats.filter(c => !(c.end && ym > c.end)).map(c => ({ ...c, ...catPlan(c, ym, m) })); // ended costs drop out
     const groc = sum(m.groceries || [], gt); // items on the list
     const budget = m.fixed.Asbeza || 0, asb = budget || groc; // planned Asbeza = the budget (or the list if no budget yet)
     const bought = sum((m.groceries || []).filter(g => g.checked), gt);
@@ -207,18 +225,19 @@ export function engine(docs) {
   const balance = (s, ym) => {
     const key = s.id + ym;
     if (key in balMemo) return balMemo[key];
+    if (s.end && s.spend !== false && ym > s.end) return (balMemo[key] = 0); // short-term money is used when it's done (the trip)
     const from = s.balanceAt || now;
     if (ym < from) return (balMemo[key] = s.balance || 0);
     const prev = ym === from ? (s.balance || 0) : balance(s, shift(ym, -1));
     const v = view(ym), amt = v.sav.find(x => x.id === s.id)?.amt || 0, pots = sum(v.eqIn.filter(q => q.to === s.id), q => q.pot);
     return (balMemo[key] = prev * (1 + (s.rate || 0) / 1200) + amt + pots);
   };
-  const target = s => (s.emergency ? Math.round(s.emergency * view(now).essentials / 1000) * 1000 : s.target || 0);
+  const target = s => (skind(s) === 'emergency' ? Math.round((s.emergency || 3) * view(now).essentials / 1000) * 1000 : s.target || 0);
   const goalETA = s => {
     const t = target(s);
     if (!t) return null;
     if ((s.balance || 0) >= t) return 'done';
-    for (let i = 0; i < 240; i++) { const ym = shift(now, i); if (balance(s, ym) >= t) return ym; }
+    for (let i = 0; i < 240; i++) { const ym = shift(now, i); if (s.end && ym > s.end) break; if (balance(s, ym) >= t) return ym; }
     return null;
   };
 
@@ -231,17 +250,18 @@ export function engine(docs) {
   // Things that change the picture in the next n months
   const events = n => {
     const end = idx(now) + n, out = [];
-    loans.forEach(l => {
-      const e = loanEnd(l); if (e <= idx(now) || e > end) return;
-      const s = savings.find(x => x.id === l.after), ym = fromIdx(e);
-      const fr = s && view(ym).sav.find(x => x.id === s.id)?.freed.find(x => x.loan.id === l.id);
-      out.push({ ym, ic: 'receipt', text: `${l.name} paid off`, sub: s ? `+${f(fr?.amt ?? lastPay(l))} ETB/mo to ${s.name}${fr?.share != null ? ` (${(fr.share * 100).toFixed(1)}% of pay)` : ''}` : `Frees ${f(lastPay(l))} ETB/mo` });
+    const sname = id => savings.find(x => x.id === id)?.name || 'a saving';
+    enders.forEach(e => {
+      if (e.end <= idx(now) || e.end > end) return;
+      const ym = fromIdx(e.end), a = e.amt(ym), x = e.what === 'saving' && savings.find(v => v.id === e.id);
+      const parts = e.after.map(t => `+${f(a * t.share)} to ${sname(t.to)}`), rest = 1 - sum(e.after, t => t.share);
+      const back = x ? fundList(x).map(t => `+${f(t.amt)} back to ${sname(t.from)}`) : [];
+      const sub = [...back, ...parts, rest > 0.001 && a * rest >= 1 ? `${f(a * rest)}/mo free` : null].filter(Boolean).join(' · ') + (e.pct?.() != null && parts.length ? ` (${(e.pct() * 100).toFixed(1)}% of pay)` : '');
+      out.push({ ym, ic: e.what === 'loan' ? 'receipt' : e.what === 'equb' ? 'coins' : e.what === 'saving' ? 'bank' : 'target', text: `${e.name} ${e.verb}`, sub: (x && x.spend !== false ? `${f(balance(x, x.end))} ready to use · ` : '') + (sub || 'monthly money freed') });
     });
-    equbs.forEach(q => {
-      if (q.turn && q.turn >= now && idx(q.turn) <= end) { const s = savings.find(x => x.id === q.to); out.push({ ym: q.turn, ic: 'coins', text: `Equb payout: ${q.name}`, sub: `${f(equbPot(q))} ETB${s ? ' → ' + s.name : ' to spend or save'}` }); }
-      const e = shift(equbEnd(q), 1); if (e > now && idx(e) <= end) out.push({ ym: e, ic: 'coins', text: `${q.name} equb ends`, sub: `Frees ${f(equbMonthly(q))} ETB/mo` });
-    });
-    savings.forEach(s => { const e = goalETA(s); if (e && e !== 'done' && idx(e) <= end) out.push({ ym: e, ic: 'target', text: `${s.name} goal reached`, sub: `${f(target(s))} ETB` }); });
+    equbs.forEach(q => { if (q.turn && q.turn >= now && idx(q.turn) <= end) { const sv = savings.find(x => x.id === q.to); out.push({ ym: q.turn, ic: 'coins', text: `Equb payout: ${q.name}`, sub: `${f(equbPot(q))} ETB${sv ? ' → ' + sv.name : ' to spend or save'}` }); } });
+    savings.forEach(x => { if (x.start && x.start > now && idx(x.start) <= end) out.push({ ym: x.start, ic: 'bank', text: `${x.name} starts`, sub: `${f(atMonth(x, x.start).amount)} ETB/mo${fundList(x).length ? ' · cut from ' + fundList(x).map(t => sname(t.from)).join(', ') : ''}` }); });
+    savings.forEach(s => { const e = goalETA(s); if (!s.end && e && e !== 'done' && idx(e) <= end) out.push({ ym: e, ic: 'target', text: `${s.name} goal reached`, sub: `${f(target(s))} ETB` }); });
     salaries.forEach(s => Object.entries(s.changes || {}).forEach(([ym, a]) => { if (ym > now && idx(ym) <= end) out.push({ ym, ic: 'wallet', text: `${s.name} changes`, sub: `${f(a)} ETB/mo` }); }));
     return out.sort((a, b) => (a.ym < b.ym ? -1 : 1));
   };
@@ -266,5 +286,5 @@ export function engine(docs) {
     };
   };
 
-  return { list, settings, r, now, view, base, balance, target, goalETA, forecast, events, year, itemRate, priceAt, lastPrice, tpl, loans, savings, salaries, cats, equbs, spends, spendByMonth, actual, buckets, bucketLabel, pot, realAvg, loggedMonths, loanEnd, share, keys, ecLabel };
+  return { list, settings, r, now, view, base, balance, target, goalETA, forecast, events, year, itemRate, priceAt, lastPrice, tpl, loans, savings, salaries, cats, equbs, spends, spendByMonth, actual, buckets, bucketLabel, pot, realAvg, loggedMonths, loanEnd, share, keys, ecLabel, netOf };
 }

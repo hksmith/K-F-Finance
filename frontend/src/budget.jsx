@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { uid } from './store';
-import { FIXED, BILLS, UNITS, PRICEY, gt, todayISO, p2, f, idx, shift, label, short, ord, daysIn, atMonth, sum, payDates, payText, loanPlan, loanTotal, paidBy, equbMonthly, equbMonths, equbEnd, equbPot, equbOn } from './calc';
+import { FIXED, BILLS, UNITS, PRICEY, gt, todayISO, p2, skind, sOn, afterList, fundList, f, idx, shift, label, short, ord, daysIn, atMonth, sum, payDates, payText, loanPlan, loanTotal, paidBy, equbMonthly, equbMonths, equbEnd, equbPot, equbOn } from './calc';
 import { ecLabel, toEc, EC_MONTHS } from './ethiopian';
 import { I, Badge, Card, Row, Ck, Empty, Field, Text, Money, Amount, Select, Seg, Chips, Toggle, DayGrid, MonthPick, Sheet } from './ui';
 
@@ -100,43 +100,104 @@ function Costs(c) {
       {BILLS.map(k => <Row ic={FI[k]} key={k} right={<Amount v={m.fixed[k]} on={v => setM({ fixed: { ...m.fixed, [k]: v } })} />}><span className="tx">{k}{PRICEY.has(k) && <small>Follows prices</small>}</span></Row>)}
     </Card>
     <Card title="Loans">
-      {E.loans.map(l => {
+      {E.loans.filter(l => idx(ym) < E.loanEnd(l)).map(l => {
         const k = idx(ym) - idx(l.start) + 1, on = k >= 1 && k <= l.months, fin = k > l.months, tot = loanTotal(l), mp = loanPlan(l)[k - 1] || 0, to = E.savings.find(s => s.id === l.after);
         return <div key={l.id}><Row ic="receipt" tone={fin ? 'g' : ''} onClick={() => open('loan', l)} right={<b className={fin || !on ? 'muted' : ''}>{on ? f(mp) : fin ? 'Done' : '–'}</b>}>
           <span className={'tx' + (fin ? ' done2' : '')}>{l.name}<small>{on ? `Month ${k} of ${l.months} · ${f(tot - paidBy(l, ym))} left` : fin ? 'Paid off' : `Starts ${label(l.start)}`}{l.mode === 'custom' ? ' · own schedule' : ''}{to ? ` · then → ${to.name}` : ''}</small></span></Row>
           {on && <div className="bar lbar"><i style={{ width: pc(paidBy(l, ym), tot) + '%' }} /></div>}</div>;
       })}
-      {!E.loans.length && <Empty ic="receipt">No loans. Nice.</Empty>}
+      {!E.loans.some(l => idx(ym) < E.loanEnd(l)) && <Empty ic="receipt">{E.loans.length ? `No loan payments in ${label(ym)}. Paid-off loans are hidden.` : 'No loans. Nice.'}</Empty>}
       <button className="wide ghost" onClick={() => open('loan', null)}><I n="plus" s={18} />Add loan</button>
     </Card>
   </>;
 }
 
 // ---------------- Savings, equb, categories ----------------
+function SavingRow({ E, s, ym, open }) {
+  const bal = E.balance(s, ym), tgt = E.target(s), eta = E.goalETA(s);
+  const st = s.status === 'planned' ? `Starts ${label(s.start)}` : s.status === 'done' ? (s.end ? `Done in ${label(s.end)}` : 'Stopped') : null;
+  return <div>
+    <Row ic={s.kind === 'short' ? 'calendar' : 'bank'} tone={s.on ? 'g' : 'mute'} onClick={() => open('goal', { t: 'saving', id: s.id })} right={<span className="r"><b className={s.on ? '' : 'muted'}>{s.on ? f(s.amt) : '–'}</b>{s.on && <small>/month</small>}</span>}>
+      <span className={'tx' + (s.status === 'done' ? ' done2' : '')}>{s.name}<small>{st || `${f(bal)} ETB by end of ${short(ym)}${s.end ? ` · until ${short(s.end)}` : ''}${s.rate ? ` · ${s.rate}%/yr` : ''}${s.over ? ' · changed this month' : ''}`}</small>
+        <span className="chips2">{s.freed.map((x, i) => <em key={i} className="chip ok"><I n="plus" s={12} />{f(x.amt)} from {x.src.name}</em>)}
+          {s.cuts.map((x, i) => <em key={'c' + i} className="chip warn"><I n="minus" s={12} />{f(x.amt)} lent to {x.by.name}</em>)}
+          {s.on && fundList(s).map((x, i) => <em key={'f' + i} className="chip"><I n="arrow" s={12} />{f(x.amt)} from {E.savings.find(v => v.id === x.from)?.name}</em>)}</span></span></Row>
+    {tgt > 0 && s.status !== 'done' && <div className="goal"><div className="bar"><i className="g" style={{ width: Math.min(100, tgt ? bal / tgt * 100 : 0) + '%' }} /></div><small>{(tgt ? bal / tgt * 100 : 0).toFixed(0)}% of {f(tgt)} · {eta === 'done' ? 'reached' : eta ? `reached ~${label(eta)}` : s.end ? `short by ${f(tgt - E.balance(s, s.end))} at the end` : 'not reached in 20 years at this rate'}</small></div>}
+  </div>;
+}
+
 function Saving({ E, V, ym, open }) {
+  const emg = V.sav.find(s => s.kind === 'emergency');
+  const short_ = V.sav.filter(s => s.kind === 'short'), ongoing = V.sav.filter(s => s.kind === 'ongoing');
+  const ess = E.view(E.now).essentials;
   return <>
-    <Card title="Savings" action={<button className="lnk" onClick={() => open('goal', { t: 'saving' })}><I n="plus" s={16} />Add</button>}>
-      {V.sav.map(s => { const bal = E.balance(s, ym), tgt = E.target(s), eta = E.goalETA(s); return <div key={s.id}>
-        <Row ic={s.emergency ? 'shield' : 'bank'} tone="g" onClick={() => open('goal', { t: 'saving', id: s.id })} right={<span className="r"><b>{f(s.amt)}</b><small>/month</small></span>}>
-          <span className="tx">{s.name}<small>{f(bal)} ETB by end of {short(ym)}{s.rate ? ` · ${s.rate}%/yr` : ''}{s.over ? ' · changed this month' : ''}</small>
-            <span className="chips2">{s.emergency > 0 && <em className="chip">Emergency · {s.emergency} months of costs</em>}{s.freed.map(x => <em key={x.loan.id} className="chip ok"><I n="plus" s={12} />{f(x.amt)} from {x.loan.name}</em>)}</span></span></Row>
-        {tgt > 0 && <div className="goal"><div className="bar"><i className="g" style={{ width: Math.min(100, pc(bal, tgt)) + '%' }} /></div><small>{pc(bal, tgt).toFixed(0)}% of {f(tgt)} · {eta === 'done' ? 'reached' : eta ? `reached ~${label(eta)}` : 'not reached in 20 years at this rate'}</small></div>}
-      </div>; })}
-      {!E.savings.length && <Empty ic="bank">Emergency fund, house, car… Add a goal with its monthly amount.</Empty>}
+    <Card title="Emergency fund" action={emg && <button className="lnk" onClick={() => open('goal', { t: 'saving', id: emg.id })}>Edit<I n="right" s={16} /></button>}>
+      {emg ? (() => { const bal = E.balance(emg, ym), tgt = E.target(emg), eta = E.goalETA(emg); return <div className="emg2" role="button" tabIndex={0} onClick={() => open('goal', { t: 'saving', id: emg.id })}>
+        <div className="emgtop"><span><small>Covers</small><b>{(bal / Math.max(1, ess)).toFixed(1)} <em>of {emg.emergency || 3} months</em></b></span><span className="r"><small>{emg.on ? 'Saving' : 'Paused'}</small><b>{f(emg.amt)}<em>/mo</em></b></span></div>
+        <div className="bar"><i className="g" style={{ width: Math.min(100, bal / Math.max(1, tgt) * 100) + '%' }} /></div>
+        <small>{f(bal)} of {f(tgt)} ETB · {eta === 'done' ? 'target reached' : eta ? `reached ~${label(eta)}` : 'raise the monthly amount to reach it'}. Target = {emg.emergency || 3} months × {f(ess)} ETB of your monthly costs.</small>
+        <span className="chips2">{emg.freed.map((x, i) => <em key={i} className="chip ok"><I n="plus" s={12} />{f(x.amt)} from {x.src.name}</em>)}{emg.cuts.map((x, i) => <em key={'c' + i} className="chip warn"><I n="minus" s={12} />{f(x.amt)} lent to {x.by.name}</em>)}</span>
+      </div>; })() : <div className="setupemg"><Badge n="shield" tone="g" /><span><b>Money for surprises</b><small>Job loss, hospital, urgent repairs. Most people aim for 3-6 months of costs: for you that's {f(Math.round(ess * 3 / 1000) * 1000)}–{f(Math.round(ess * 6 / 1000) * 1000)} ETB.</small></span>
+        <button onClick={() => open('goal', { t: 'saving', kind: 'emergency' })}>Set up</button></div>}
+    </Card>
+    <Card title="Short-term savings" action={<button className="lnk" onClick={() => open('goal', { t: 'saving', kind: 'short' })}><I n="plus" s={16} />Add</button>}>
+      {short_.filter(s => s.status !== 'done').map(s => <SavingRow key={s.id} E={E} s={s} ym={ym} open={open} />)}
+      {!short_.some(s => s.status !== 'done') && <Empty ic="calendar">A trip, a holiday, a new phone… Save a set amount over a few months.</Empty>}
+    </Card>
+    <Card title="Ongoing savings" action={<button className="lnk" onClick={() => open('goal', { t: 'saving', kind: 'ongoing' })}><I n="plus" s={16} />Add</button>}>
+      {ongoing.map(s => <SavingRow key={s.id} E={E} s={s} ym={ym} open={open} />)}
+      {!ongoing.length && <Empty ic="bank">House, car, children's future… Money you keep putting away every month.</Empty>}
     </Card>
     <Card title="Equb" action={<button className="lnk" onClick={() => open('equb', null)}><I n="plus" s={16} />Add</button>}>
-      {E.equbs.map(q => { const on = equbOn(q, ym), done = ym > equbEnd(q), to = E.savings.find(s => s.id === q.to); return <Row key={q.id} ic="coins" tone={done ? 'g' : ''} onClick={() => open('equb', q)} right={<span className="r"><b className={on ? '' : 'muted'}>{on ? f(equbMonthly(q)) : done ? 'Done' : '–'}</b>{on && <small>/month</small>}</span>}>
+      {E.equbs.filter(q => ym <= equbEnd(q)).map(q => { const on = equbOn(q, ym), done = ym > equbEnd(q), to = E.savings.find(s => s.id === q.to); return <Row key={q.id} ic="coins" tone={done ? 'g' : ''} onClick={() => open('equb', q)} right={<span className="r"><b className={on ? '' : 'muted'}>{on ? f(equbMonthly(q)) : done ? 'Done' : '–'}</b>{on && <small>/month</small>}</span>}>
         <span className={'tx' + (done ? ' done2' : '')}>{q.name}<small>{f(q.amount)} {q.freq === 'weekly' ? 'a week' : 'a month'} · {q.members} people · ends {short(equbEnd(q))}</small>
-          {q.turn && <span className="chips2"><em className={'chip ' + (q.turn <= E.now ? 'ok' : '')}>{q.turn < E.now ? 'Collected' : 'Our turn'} {short(q.turn)} · {f(equbPot(q))}{to ? ' → ' + to.name : ''}</em></span>}</span></Row>; })}
-      {!E.equbs.length && <Empty ic="coins">In an equb? Add it to plan the contributions and your payout month.</Empty>}
+          {q.turn && <span className="chips2"><em className={'chip ' + (q.turn <= ym ? 'ok' : '')}>{q.turn < ym ? 'Collected' : q.turn === ym ? 'Our turn this month' : 'Our turn'} {short(q.turn)} · {f(equbPot(q))}{to ? ' → ' + to.name : ''}</em></span>}</span></Row>; })}
+      {!E.equbs.some(q => ym <= equbEnd(q)) && <Empty ic="coins">{E.equbs.length ? `No equb running in ${label(ym)}. Finished ones are hidden.` : 'In an equb? Add it to plan the contributions and your payout month.'}</Empty>}
     </Card>
     <Card title="Spending categories" action={<button className="lnk" onClick={() => open('goal', { t: 'cat' })}><I n="plus" s={16} />Add</button>}>
-      {V.cat.map(c => { const p = c.kind === 'sometimes' ? E.pot(c, ym) : null; return <Row key={c.id} ic={c.kind === 'sometimes' ? 'heart' : 'target'} onClick={() => open('goal', { t: 'cat', id: c.id })} right={<span className="r"><b>{f(c.amt)}</b><small>{c.real ? 'your average' : '/month'}</small></span>}>
-        <span className="tx">{c.name}<small>{c.kind === 'sometimes' ? 'Sometimes · set aside monthly' : c.note || 'Every month'}{c.over ? ' · changed this month' : ''}</small>
+      {V.cat.map(c => { const p = c.kind === 'sometimes' ? E.pot(c, ym) : null, done = c.end && ym > c.end; return <Row key={c.id} ic={c.kind === 'sometimes' ? 'heart' : 'target'} onClick={() => open('goal', { t: 'cat', id: c.id })} right={<span className="r"><b className={done ? 'muted' : ''}>{done ? 'Ended' : f(c.amt)}</b>{!done && <small>{c.real ? 'your average' : '/month'}</small>}</span>}>
+        <span className="tx">{c.name}<small>{c.kind === 'sometimes' ? 'Sometimes · set aside monthly' : c.note || 'Every month'}{c.end ? ` · until ${short(c.end)}` : ''}{c.over ? ' · changed this month' : ''}</small>
           {p != null && <span className="chips2"><em className={'chip ' + (p < 0 ? 'warn' : 'ok')}>{p < 0 ? `Pot over by ${f(-p)}` : `Pot: ${f(p)} available`}</em></span>}</span></Row>; })}
       {!V.cat.length && <Empty ic="target">Family support, social (weddings, funerals), entertainment… Every-month or sometimes.</Empty>}
     </Card>
   </>;
+}
+
+// "When it ends, the money goes to…" — split between one or more savings (shares in %), the rest stays free
+export function Split({ E, value, onChange, exclude, amount }) {
+  const rows = value || [];
+  const opts = E.savings.filter(s => s.id !== exclude).map(s => ({ v: s.id, l: s.name, sub: skind(s) === 'emergency' ? 'Emergency fund' : skind(s) === 'short' ? 'Short-term' : 'Ongoing', ic: skind(s) === 'emergency' ? 'shield' : 'bank' }));
+  const used = sum(rows, r => r.share), rest = Math.max(0, 1 - used);
+  const set = (i, p) => onChange(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  if (!opts.length) return <small className="foot">Add a saving first, then you can send this money there.</small>;
+  return <div className="split">
+    {rows.map((r, i) => <div className="splitr" key={i}>
+      <Select value={r.to} options={opts} onChange={v => set(i, { to: v })} placeholder="Choose a saving" />
+      <Money plain value={Math.round(r.share * 100)} onChange={v => set(i, { share: Math.min(100, v || 0) / 100 })} suffix="%" placeholder="50" />
+      <button type="button" className="ic" aria-label="Remove" onClick={() => onChange(rows.filter((_, j) => j !== i))}><I n="x" s={16} /></button>
+      {amount > 0 && <small>≈ {f(amount * r.share)} ETB/mo</small>}
+    </div>)}
+    <button type="button" className="wide ghost" onClick={() => onChange([...rows, { to: opts.find(o => !rows.some(r => r.to === o.v))?.v || opts[0].v, share: rows.length ? rest : 1 }])}><I n="plus" s={18} />{rows.length ? 'Add another saving' : 'Send it to a saving'}</button>
+    {used > 1.001 ? <small className="err">Shares add up to {Math.round(used * 100)}%. Keep it at 100% or less.</small> : rest > 0.001 && <small className="foot">{Math.round(rest * 100)}%{amount > 0 ? ` (≈ ${f(amount * rest)} ETB)` : ''} stays as free money (left over).</small>}
+  </div>;
+}
+
+// "Where does the money come from?" — cut from other savings while this one runs; the rest comes from left over
+function Fund({ E, value, onChange, exclude, monthly, free }) {
+  const rows = value || [];
+  const opts = E.savings.filter(s => s.id !== exclude).map(s => ({ v: s.id, l: s.name, sub: `${f(E.view(E.now).sav.find(x => x.id === s.id)?.amt || 0)} ETB/mo now`, ic: skind(s) === 'emergency' ? 'shield' : 'bank' }));
+  const cut = sum(rows, r => r.amt), fromLeft = Math.max(0, (monthly || 0) - cut);
+  const set = (i, p) => onChange(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  return <div className="split">
+    <div className={'fundleft ' + (fromLeft > free ? 'bad' : '')}><I n="wallet" s={18} /><span>From left over<small>You have {f(free)} ETB free a month{fromLeft > free ? `, ${f(fromLeft - free)} short` : ''}</small></span><b>{f(fromLeft)}</b></div>
+    {rows.map((r, i) => <div className="splitr" key={i}>
+      <Select value={r.from} options={opts} onChange={v => set(i, { from: v })} placeholder="Cut from…" />
+      <Money value={r.amt} onChange={v => set(i, { amt: v || 0 })} suffix="ETB/mo" />
+      <button type="button" className="ic" aria-label="Remove" onClick={() => onChange(rows.filter((_, j) => j !== i))}><I n="x" s={16} /></button>
+    </div>)}
+    {opts.length > 0 && <button type="button" className="wide ghost" onClick={() => onChange([...rows, { from: opts.find(o => !rows.some(r => r.from === o.v))?.v || opts[0].v, amt: Math.max(0, fromLeft - Math.max(0, free)) || null }])}><I n="minus" s={18} />Cut from another saving</button>}
+    {rows.length > 0 && <small className="foot">Those savings get less while this one runs. When it's done, the cut amounts go back to them automatically.</small>}
+  </div>;
 }
 
 const Foot = ({ onDel, delText = 'Delete', save, ok = true, saveText = 'Save' }) => <>{onDel && <button className="danger" onClick={onDel}><I n="trash" s={18} />{delText}</button>}<button disabled={!ok} onClick={save}>{saveText}</button></>;
@@ -277,7 +338,7 @@ export function LoanSheet({ E, V, ym, put, del, close, toast, l }) {
   const [months, setMonths] = useState(l?.months ?? null);
   const [start, setStart] = useState(l?.start || ym);
   const [plan, setPlan] = useState(() => l ? loanPlan(l).map(Math.round) : []);
-  const [after, setAfter] = useState(l ? l.after || '' : E.savings[0]?.id || '');
+  const [after, setAfter] = useState(() => (l ? afterList(l) : E.savings[0] ? [{ to: (E.savings.find(x => skind(x) === 'emergency') || E.savings[0]).id, share: 1 }] : []));
   const n = Math.max(0, Math.min(120, Math.round(months || 0)));
   const rows = Array.from({ length: n }, (_, i) => plan[i] ?? (total && n ? Math.round(total / n) : null));
   const sched = mode === 'custom' ? rows : Array.from({ length: n }, () => (total && n ? total / n : 0));
@@ -285,7 +346,7 @@ export function LoanSheet({ E, V, ym, put, del, close, toast, l }) {
   const last = sched.at(-1) || 0, share = V.net > 0 ? last / V.net * 100 : 0;
   const setRow = (i, v) => setPlan(p => { const a = [...rows]; a[i] = v; return a; });
   const opts = [...E.savings.map(s => ({ v: s.id, l: s.name, sub: 'Savings goal', ic: 'bank' })), { v: '', l: 'Keep it as free money', ic: 'wallet' }];
-  const save = () => { put('loan', l?.id || uid(), { name: name.trim(), mode, total: tot, months: n, start, after, plan: mode === 'custom' ? rows.map(x => x || 0) : null }); toast(after ? `When it's paid off, ${f(last)}/mo goes to savings` : 'Saved'); close(); };
+  const save = () => { put('loan', l?.id || uid(), { name: name.trim(), mode, total: tot, months: n, start, after, plan: mode === 'custom' ? rows.map(x => x || 0) : null }); toast(after.length ? `When it's paid off, the money goes to ${after.length} saving${after.length > 1 ? 's' : ''}` : 'Saved'); close(); };
   return <Sheet open title={l ? 'Edit loan' : 'Add loan'} onClose={close} foot={<Foot onDel={l ? () => { del('loan', l.id); close(); } : null} save={save} ok={name.trim() && tot > 0 && n >= 1} />}>
     <Field label="Loan name"><Text value={name} onChange={setName} placeholder="e.g. Car, Phone, Family loan" icon="receipt" /></Field>
     <Field label="How do you pay it back?"><Seg value={mode} onChange={v => { if (v === 'custom' && !plan.length) setPlan(rows); setMode(v); }} options={[['equal', 'Same every month'], ['custom', 'I set each month']]} /></Field>
@@ -299,8 +360,8 @@ export function LoanSheet({ E, V, ym, put, del, close, toast, l }) {
       <button type="button" className="lnk in" onClick={() => setPlan(Array.from({ length: n }, () => rows[0] || 0))}>Use {f(rows[0] || 0)} for every month</button>
     </Field>}
     {tot > 0 && n > 0 && <div className="calc">{mode === 'equal' ? <><b>{f(tot / n)} ETB</b>/month · </> : <>From <b>{f(Math.min(...sched))}</b> to <b>{f(Math.max(...sched))}</b> a month · </>}last payment {label(shift(start, n - 1))}</div>}
-    <Field label="When it's paid off, move the payment to" hint={after ? `From ${n ? label(shift(start, n)) : '…'} this saving grows by the same share of your pay the last payment took${share ? ` (${share.toFixed(1)}%)` : ''}. You can change any month.` : 'The money shows up as "left over".'}>
-      <Select value={after} options={opts} onChange={setAfter} />
+    <Field label="When it's paid off, the payment goes to" hint={`From ${n ? label(shift(start, n)) : '…'}, as the same share of your pay the last payment took${share ? ` (${share.toFixed(1)}%)` : ''}. You can still change any month.`}>
+      <Split E={E} value={after} onChange={setAfter} amount={last} />
     </Field>
   </Sheet>;
 }
@@ -313,11 +374,12 @@ export function EqubSheet({ E, ym, put, del, close, toast, q }) {
   const [start, setStart] = useState(q?.start || ym);
   const [turn, setTurn] = useState(q?.turn || '');
   const [to, setTo] = useState(q ? q.to || '' : E.savings[0]?.id || '');
+  const [after, setAfter] = useState(() => (q ? afterList(q) : []));
   const d = { amount: amount || 0, freq, members: Math.round(members || 0), start };
   const ok = name.trim() && amount > 0 && d.members >= 2;
   const end = ok ? equbEnd(d) : null, bad = turn && end && (turn < start || turn > end);
   const opts = [...E.savings.map(s => ({ v: s.id, l: s.name, sub: 'Savings goal', ic: 'bank' })), { v: '', l: 'Spend / decide later', sub: 'Counted as left over that month', ic: 'wallet' }];
-  const save = () => { put('equb', q?.id || uid(), { name: name.trim(), ...d, turn, to }); toast(turn ? `Payout of ${f(equbPot(d))} planned for ${label(turn)}` : 'Saved'); close(); };
+  const save = () => { put('equb', q?.id || uid(), { name: name.trim(), ...d, turn, to, after }); toast(turn ? `Payout of ${f(equbPot(d))} planned for ${label(turn)}` : 'Saved'); close(); };
   return <Sheet open title={q ? 'Edit equb' : 'Add equb'} onClose={close} foot={<Foot onDel={q ? () => { del('equb', q.id); close(); } : null} save={save} ok={ok && !bad} />}>
     <Field label="Name"><Text value={name} onChange={setName} placeholder="e.g. Office equb" icon="coins" /></Field>
     <Field label="How often do you pay?"><Seg value={freq} onChange={setFreq} options={[['monthly', 'Every month'], ['weekly', 'Every week']]} /></Field>
@@ -329,65 +391,142 @@ export function EqubSheet({ E, ym, put, del, close, toast, q }) {
     {ok && <div className="calc">About <b>{f(equbMonthly(d))} ETB</b> a month for {equbMonths(d)} months (until {label(end)}). The pot is <b>{f(equbPot(d))} ETB</b>.</div>}
     <Field label="Our turn to collect" error={bad ? `Pick a month between ${short(start)} and ${short(end)}` : null} hint="If you don't know yet, leave it and add it when the lots are drawn."><MonthPick value={turn} onChange={setTurn} /></Field>
     <Field label="The payout goes to"><Select value={to} options={opts} onChange={setTo} /></Field>
+    <Field label="When the equb ends, the monthly contribution goes to" hint={end ? `From ${label(shift(end, 1))}.` : null}><Split E={E} value={after} onChange={setAfter} amount={ok ? equbMonthly(d) : 0} /></Field>
   </Sheet>;
 }
 
-export function GoalSheet({ E, V, m, ym, setM, put, del, close, toast, t, id }) {
-  const isS = t === 'saving';
-  const doc = id && E.list(t).find(x => x.id === id);
-  const cur = id && (isS ? V.sav : V.cat).find(x => x.id === id);
+export function GoalSheet(c) {
+  return c.t === 'saving' ? <SavingSheet {...c} /> : <CategorySheet {...c} />;
+}
+
+function SavingSheet({ E, V, m, ym, setM, put, del, close, toast, id, kind: newKind }) {
+  const doc = id && E.savings.find(x => x.id === id);
+  const cur = id && V.sav.find(x => x.id === id);
+  const kind = doc ? skind(doc) : newKind || 'ongoing';
+  const [name, setName] = useState(doc?.name || (kind === 'emergency' ? 'Emergency fund' : ''));
+  const [note, setNote] = useState(doc?.note || '');
+  const [type, setType] = useState(kind);
+  const [start, setStart] = useState(doc?.start || ym);
+  const [months, setMonths] = useState(doc?.end ? idx(doc.end) - idx(doc.start || ym) + 1 : 3);
+  const [target, setTarget] = useState(doc?.target ?? null);
+  const [amount, setAmount] = useState(cur ? (cur.on ? cur.base : atMonth(doc, ym).amount) : null);
+  const [scope, setScope] = useState('on');
+  const [bal, setBal] = useState(doc?.balance ?? null);
+  const [rate, setRate] = useState(doc?.rate ?? null);
+  const [emg, setEmg] = useState(doc?.emergency || 3);
+  const [fund, setFund] = useState(doc ? fundList(doc) : []);
+  const [after, setAfter] = useState(() => (doc ? afterList(doc) : []));
+  const [spend, setSpend] = useState(doc ? doc.spend !== false : true);
+  const isShort = type === 'short';
+  const n = Math.max(1, Math.round(months || 1)), end = isShort ? shift(start, n - 1) : null;
+  const monthly = isShort ? Math.max(0, Math.ceil(((target || 0) - (bal || 0)) / n)) : amount || 0;
+  // free money in the start month, adding back what this saving already takes
+  const sv = E.view(start > ym ? start : ym), mine = sv.sav.find(x => x.id === id);
+  const free = Math.round(sv.left + (mine?.amt || 0));
+  const changed = doc && !isShort && cur?.on && amount !== cur.base;
+  const ess = E.view(E.now).essentials, emgT = Math.round(emg * ess / 1000) * 1000;
+  const ok = name.trim() && (isShort ? target > 0 : true) && sum(after, a => a.share) <= 1.001;
+  const save = () => {
+    const d = { ...(doc || {}), name: name.trim(), note, kind: type, start, rate: rate || 0, fund: fund.filter(a => a.from && a.amt > 0) }; delete d.id; delete d.emergency;
+    if (bal !== (doc?.balance ?? null) || !doc) { d.balance = bal || 0; d.balanceAt = bal ? E.now : start > E.now ? start : E.now; }
+    if (type === 'emergency') { d.emergency = emg; d.target = 0; d.end = null; }
+    else if (isShort) { d.target = target; d.end = end; d.after = after; d.spend = spend; d.amount = monthly; d.changes = {}; }
+    else { d.target = target || 0; d.end = null; }
+    const k = id || uid();
+    let over = m.savings;
+    if (!isShort) {
+      if (!doc) d.amount = amount || 0;
+      else if (changed) {
+        if (scope === 'once') over = { ...over, [k]: amount || 0 };
+        else { if (ym <= (d.start || ym)) d.amount = amount || 0; else d.changes = { ...(d.changes || {}), [ym]: amount || 0 }; const { [k]: _, ...rest } = over; over = rest; }
+      }
+    }
+    put('saving', k, d); if (over !== m.savings) setM({ savings: over });
+    toast(!doc ? (start > E.now ? `Planned: starts ${label(start)}` : 'Saving started') : changed && scope === 'on' ? `Updated from ${label(ym)} on` : 'Saved'); close();
+  };
+  const title = (doc ? 'Edit ' : 'New ') + (type === 'emergency' ? 'emergency fund' : isShort ? 'short-term saving' : 'saving');
+  return <Sheet open title={title} onClose={close} foot={<Foot onDel={doc ? () => { del('saving', id); close(); } : null} save={save} ok={ok} saveText={doc ? 'Save' : start > E.now ? 'Plan it' : 'Start saving'} />}>
+    {type !== 'emergency' && <Field label="What kind?"><Seg value={type} onChange={setType} options={[['short', 'Short-term (a few months)'], ['ongoing', 'Ongoing']]} /></Field>}
+    <Field label="Name"><Text value={name} onChange={setName} placeholder={isShort ? 'e.g. Trip to Lalibela' : 'e.g. House, Car'} icon={isShort ? 'calendar' : type === 'emergency' ? 'shield' : 'bank'} /></Field>
+    {type === 'emergency' && <>
+      <Field label="Cover how many months of costs?"><Seg value={emg} onChange={setEmg} options={[[3, '3 months'], [6, '6 months'], [12, '12 months']]} /></Field>
+      <div className="calc ok">{emg} × {f(ess)} ETB monthly costs = <b>{f(emgT)} ETB</b> target. It updates when your costs change.</div>
+    </>}
+    {isShort ? <>
+      <div className="two">
+        <Field label="How much do you need?"><Money value={target} onChange={setTarget} /></Field>
+        <Field label="Over"><Money plain value={months} onChange={setMonths} suffix="months" placeholder="3" /></Field>
+      </div>
+      <Field label="Start saving in" hint={start > E.now ? `You'll see it from ${label(start)}. Until then it's planned.` : null}><MonthPick value={start} onChange={setStart} /></Field>
+      {target > 0 && <div className="calc"><b>{f(monthly)} ETB</b> a month · {label(start)} to {label(end)}{bal ? ` (you already have ${f(bal)})` : ''}</div>}
+    </> : <>
+      <Field label={doc && cur?.on ? `Monthly amount in ${label(ym)}` : 'Monthly amount'}><Money value={amount} onChange={setAmount} /></Field>
+      {cur?.freed?.length > 0 && <div className="calc ok"><I n="plus" s={16} />Plus {cur.freed.map(x => `${f(x.amt)} from ${x.src.name}`).join(', ')}</div>}
+      {cur?.cuts?.length > 0 && <div className="calc"><I n="minus" s={16} />Minus {cur.cuts.map(x => `${f(x.amt)} lent to ${x.by.name}`).join(', ')}, until it's done</div>}
+      {changed && <Field label="Apply this change"><Seg value={scope} onChange={setScope} options={[['on', `From ${short(ym)} on`], ['once', 'Only this month']]} /></Field>}
+      {cur?.over && <button className="lnk in" onClick={() => { const { [id]: _, ...rest } = m.savings; setM({ savings: rest }); close(); }}>Changed this month. Undo and use the usual amount</button>}
+      {!doc && <Field label="Start in" hint={start > E.now ? `Planned: it appears from ${label(start)}.` : null}><MonthPick value={start} onChange={setStart} /></Field>}
+    </>}
+    <div className="qhd"><I n="wallet" s={18} /><b>Where does the money come from?</b></div>
+    <Fund E={E} value={fund} onChange={setFund} exclude={id} monthly={monthly} free={free} />
+    <div className="two">
+      <Field label="Saved so far" hint="Balance today"><Money value={bal} onChange={setBal} /></Field>
+      <Field label="Interest" hint="Bank's yearly rate"><Money plain value={rate} onChange={setRate} suffix="%/yr" placeholder="e.g. 7" /></Field>
+    </div>
+    {type === 'ongoing' && <Field label="Target (optional)" hint="We'll estimate when you reach it."><Money value={target} onChange={setTarget} /></Field>}
+    {isShort && <>
+      <div className="qhd"><I n="calendar" s={18} /><b>When it's done ({label(end)})</b></div>
+      <Toggle ic="bag" on={spend} onChange={setSpend} title="We'll use the money" sub="e.g. pay for the trip. The balance is spent at the end." />
+      <Field label={`The ${f(Math.max(0, monthly - sum(fund, a => a.amt || 0)))} ETB/mo from left over then goes to`} hint={fund.length ? 'The amounts cut from other savings go back to them automatically.' : null}>
+        <Split E={E} value={after} onChange={setAfter} exclude={id} amount={Math.max(0, monthly - sum(fund, a => a.amt || 0))} />
+      </Field>
+    </>}
+    <Field label="Bank / where it's kept"><Text value={note} onChange={setNote} placeholder="e.g. CBE, Awash" icon="note" /></Field>
+  </Sheet>;
+}
+
+function CategorySheet({ E, V, m, ym, setM, put, del, close, toast, id }) {
+  const doc = id && E.cats.find(x => x.id === id);
+  const cur = id && V.cat.find(x => x.id === id);
   const [name, setName] = useState(doc?.name || '');
   const [note, setNote] = useState(doc?.note || '');
   const [kind, setKind] = useState(doc?.kind || 'monthly');
   const [amount, setAmount] = useState(cur ? (cur.real ? cur.plan : cur.amt) : null);
   const [scope, setScope] = useState('on');
-  const [bal, setBal] = useState(doc?.balance ?? null);
-  const [rate, setRate] = useState(doc?.rate ?? null);
-  const [target, setTarget] = useState(doc?.target ?? null);
-  const [emg, setEmg] = useState(doc?.emergency || 0);
+  const [hasEnd, setHasEnd] = useState(!!doc?.end);
+  const [end, setEnd] = useState(doc?.end || shift(ym, 5));
+  const [after, setAfter] = useState(() => (doc ? afterList(doc) : []));
   const base = cur ? (cur.real ? cur.plan : cur.amt) : null;
   const changed = doc && amount !== base;
-  const fld = isS ? 'savings' : 'cats';
-  const ess = V.essentials, emgT = Math.round(emg * E.view(E.now).essentials / 1000) * 1000;
   const save = () => {
-    const d = { ...(doc || {}), name: name.trim(), note }; delete d.id;
-    if (isS) { if (bal !== (doc?.balance ?? null)) { d.balance = bal || 0; d.balanceAt = E.now; } d.rate = rate || 0; d.target = emg ? 0 : target || 0; d.emergency = emg; }
-    else { d.kind = kind; if (!d.since) d.since = E.now; }
+    const d = { ...(doc || {}), name: name.trim(), note, kind, end: kind === 'monthly' && hasEnd ? end : null, after: kind === 'monthly' && hasEnd ? after : [] }; delete d.id;
+    if (!d.since) d.since = E.now;
     const k = id || uid();
-    let over = m[fld];
+    let over = m.cats;
     if (!doc) d.amount = amount || 0;
     else if (changed) {
       if (scope === 'once') over = { ...over, [k]: amount || 0 };
-      else {
-        // the new number already includes money from loans paid off so far; later loans still get added on top
-        d.changes = { ...(d.changes || {}), [ym]: amount || 0 };
-        const { [k]: _, ...rest } = over; over = rest;
-      }
+      else { d.changes = { ...(d.changes || {}), [ym]: amount || 0 }; const { [k]: _, ...rest } = over; over = rest; }
     }
-    put(t, k, d); if (over !== m[fld]) setM({ [fld]: over });
+    put('cat', k, d); if (over !== m.cats) setM({ cats: over });
     toast(changed && scope === 'on' ? `Updated from ${label(ym)} on` : 'Saved'); close();
   };
-  const p = !isS && doc && kind === 'sometimes' ? E.pot(doc, ym) : null;
-  return <Sheet open title={(doc ? 'Edit ' : 'Add ') + (isS ? 'savings goal' : 'spending category')} onClose={close} foot={<Foot onDel={doc ? () => { del(t, id); close(); } : null} save={save} ok={name.trim()} />}>
-    <Field label="Name"><Text value={name} onChange={setName} placeholder={isS ? 'e.g. Emergency fund, House' : 'e.g. Social, Entertainment, Family'} icon={isS ? 'bank' : 'target'} /></Field>
-    {!isS && <Field label="How often does it happen?"><Seg value={kind} onChange={setKind} options={[['monthly', 'Every month'], ['sometimes', 'Sometimes']]} /></Field>}
-    {!isS && kind === 'sometimes' && <div className="calc">Set aside a small amount every month. What you don't use stays in this category's pot, so the money is ready for the month a wedding, funeral or outing comes. Log what you really spend in Spend.</div>}
-    <Field label={!isS && kind === 'sometimes' ? 'Set aside each month' : doc ? `Monthly amount in ${label(ym)}` : 'Monthly amount'} hint={cur?.real ? `Future months use your real average (${f(cur.amt)}) from the spending log.` : null}><Money value={amount} onChange={setAmount} /></Field>
+  const p = doc && kind === 'sometimes' ? E.pot(doc, ym) : null;
+  return <Sheet open title={(doc ? 'Edit ' : 'Add ') + 'spending category'} onClose={close} foot={<Foot onDel={doc ? () => { del('cat', id); close(); } : null} save={save} ok={name.trim()} />}>
+    <Field label="Name"><Text value={name} onChange={setName} placeholder="e.g. Social, Entertainment, School fees" icon="target" /></Field>
+    <Field label="How often does it happen?"><Seg value={kind} onChange={setKind} options={[['monthly', 'Every month'], ['sometimes', 'Sometimes']]} /></Field>
+    {kind === 'sometimes' && <div className="calc">Set aside a small amount every month. What you don't use stays in this category's pot, so the money is ready for the month a wedding, funeral or outing comes. Log what you really spend in Spend.</div>}
+    <Field label={kind === 'sometimes' ? 'Set aside each month' : doc ? `Monthly amount in ${label(ym)}` : 'Monthly amount'} hint={cur?.real ? `Future months use your real average (${f(cur.amt)}) from the spending log.` : null}><Money value={amount} onChange={setAmount} /></Field>
     {p != null && <div className={'calc ' + (p < 0 ? '' : 'ok')}>Pot now: <b>{f(p)} ETB</b>{p < 0 ? ' (you spent more than you set aside, consider raising the monthly amount)' : ' available'}</div>}
-    {cur?.freed?.length > 0 && <div className="calc ok"><I n="plus" s={16} />Includes {cur.freed.map(x => `${f(x.amt)} from ${x.loan.name}`).join(', ')} (paid off)</div>}
-    {cur?.over && <button className="lnk in" onClick={() => { const { [id]: _, ...rest } = m[fld]; setM({ [fld]: rest }); close(); }}>Changed this month. Undo and use the usual amount</button>}
+    {cur?.over && <button className="lnk in" onClick={() => { const { [id]: _, ...rest } = m.cats; setM({ cats: rest }); close(); }}>Changed this month. Undo and use the usual amount</button>}
     {changed && <Field label="Apply this change"><Seg value={scope} onChange={setScope} options={[['on', `From ${short(ym)} on`], ['once', 'Only this month']]} /></Field>}
-    {isS && <>
-      <div className="two">
-        <Field label="Saved so far" hint="Balance today"><Money value={bal} onChange={setBal} /></Field>
-        <Field label="Interest" hint="Bank's yearly rate"><Money plain value={rate} onChange={setRate} suffix="%/yr" placeholder="e.g. 7" /></Field>
-      </div>
-      <Toggle ic="shield" on={emg > 0} onChange={v => setEmg(v ? 3 : 0)} title="This is our emergency fund" sub="Target = months of your real costs, updated as costs change" />
-      {emg > 0 ? <>
-        <Field label="Cover how many months?"><Seg value={emg} onChange={setEmg} options={[[3, '3 months'], [6, '6 months'], [12, '12 months']]} /></Field>
-        <div className="calc ok">{emg} × {f(ess)} ETB monthly costs (no savings) = <b>{f(emgT)} ETB</b> target</div>
-      </> : <Field label="Target (optional)" hint="We'll estimate when you reach it."><Money value={target} onChange={setTarget} /></Field>}
+    {kind === 'monthly' && <>
+      <Toggle ic="calendar" on={hasEnd} onChange={setHasEnd} title="It ends at some point" sub="e.g. school fees for one term, a course, a rental" />
+      {hasEnd && <>
+        <Field label="Last month"><MonthPick value={end} onChange={setEnd} /></Field>
+        <Field label="After that, the money goes to"><Split E={E} value={after} onChange={setAfter} amount={amount || 0} /></Field>
+      </>}
     </>}
-    <Field label={isS ? 'Bank / where it goes' : 'Note'}><Text value={note} onChange={setNote} placeholder={isS ? 'e.g. CBE, Awash' : 'Optional'} icon="note" /></Field>
+    <Field label="Note"><Text value={note} onChange={setNote} placeholder="Optional" icon="note" /></Field>
   </Sheet>;
 }

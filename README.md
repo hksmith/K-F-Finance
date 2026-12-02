@@ -36,3 +36,16 @@ Open the site on each phone → "Add to Home Screen". Open it once online before
 
 ## v5
 - Groceries and Asbeza merged: **Asbeza** is one monthly budget (Budget → Costs). Ticking an item as bought logs it as Asbeza spending, so "left from the budget" goes down (unticking undoes it). Anything logged as Asbeza in Spend also counts. Home shows "Asbeza left". Old "Groceries" spending entries are counted as Asbeza.
+
+## v6
+- Home: **Money free right now** = income received so far (after 10%) − savings, loans & equb − logged spending, plus what's still coming and an end-of-month estimate.
+- Savings has three sections: **Emergency fund** (its own section, target = 3/6/12 months of costs), **Short-term** (target + number of months, monthly amount calculated) and **Ongoing**.
+- Any saving can start in a future month ("Plan it"); it appears when you reach that month.
+- **Where does the money come from?** when creating/editing a saving: from left over and/or cut from other savings while it runs. Cuts return automatically when it ends.
+- **Split freed money** across several savings (in %) when a loan, equb, short-term saving or a cost with an end month finishes. Old single targets still work.
+- Forecast only uses a category's real average once it has been logged in 2+ months.
+
+## v7
+- Finished loans, equbs, short-term savings and ended costs disappear from the months after they finish (go back to an earlier month to edit or delete them).
+- Chips (small labels) have more padding and wrap cleanly.
+- Equb chip says "Collected" / "Our turn this month" relative to the month you're viewing.
