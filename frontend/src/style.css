@@ -289,3 +289,10 @@ nav .fab.on{box-shadow:0 0 0 6px #0c1826,0 0 0 9px #3d9bff55,0 8px 24px #3d9bffa
 .cash>small{font-size:12px}
 .cashl.promised{margin-top:8px}.cashl.promised>span:first-child{color:var(--t);font-weight:700}
 .cashl .sub2{padding:3px 0 3px 12px;border-top:0;font-size:12px;color:var(--m)}
+/* v11: partial buys, reorder, bills */
+.ck.part{border-color:var(--acc);background:var(--accs);color:var(--acc)}
+.mv{display:flex;gap:6px;flex:none}.mv .ic{width:40px;height:40px;background:#ffffff12}.mv .ic:disabled{opacity:.25}
+.buys{display:flex;flex-direction:column;gap:8px}
+.buyr{display:grid;grid-template-columns:64px 1fr auto 36px;gap:8px;align-items:center}
+.buyr>span{font-weight:700;font-size:13px}.buyr>span small{font-weight:500}.buyr .inp{height:46px}.buyr>b{min-width:56px;text-align:right}
+.buyr{grid-template-columns:52px minmax(0,1fr) auto 36px}.buyr>*{min-width:0}.buyr .inp{padding:0 10px}.buyr .sfx{font-size:11px}

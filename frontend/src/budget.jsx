@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { uid } from './store';
-import { FIXED, BILLS, UNITS, PRICEY, gt, todayISO, p2, skind, sOn, afterList, fundList, f, idx, shift, label, short, ord, daysIn, atMonth, sum, payDates, payText, loanPlan, loanTotal, paidBy, equbMonthly, equbMonths, equbEnd, equbPot, equbOn } from './calc';
+import { FIXED, BILLS, UNITS, PRICEY, gt, gStatus, buysOf, buyAmt, todayISO, p2, skind, sOn, afterList, fundList, f, idx, shift, label, short, ord, daysIn, atMonth, sum, payDates, payText, loanPlan, loanTotal, paidBy, equbMonthly, equbMonths, equbEnd, equbPot, equbOn } from './calc';
 import { ecLabel, toEc, EC_MONTHS } from './ethiopian';
 import { I, Badge, Card, Row, Ck, Empty, Field, Text, Money, Amount, Select, Seg, Chips, Toggle, DayGrid, MonthPick, Sheet } from './ui';
 
@@ -52,31 +52,21 @@ function Income({ E, V, m, ym, setM, open }) {
 }
 
 // ---------------- Costs ----------------
-// Ticking an item as bought logs it as Asbeza spending (and unticking removes that entry)
-export const useBuy = ({ E, m, ym, setM, put, del, me }) => g => {
-  const date = ym === E.now ? todayISO() : ym < E.now ? `${ym}-${p2(daysIn(ym))}` : `${ym}-01`;
-  if (!g.checked) {
-    const sid = uid();
-    put('spend', sid, { date, amount: gt(g), bucket: 'Asbeza', note: g.name, by: me.role, at: Date.now(), gid: g.id });
-    setM({ groceries: m.groceries.map(x => (x.id === g.id ? { ...x, checked: true, sid } : x)) });
-  } else {
-    if (g.sid) del('spend', g.sid);
-    setM({ groceries: m.groceries.map(x => (x.id === g.id ? { ...x, checked: false, sid: undefined } : x)) });
-  }
-};
-
 function Costs(c) {
-  const { E, V, m, ym, setM, open } = c;
-  const buy = useBuy(c);
+  const { E, V, m, ym, setM, put, open } = c;
+  const [sort, setSort] = useState(false);
   const items = m.groceries || [];
-  const logged = E.actual(ym).Asbeza || 0;
-  const legacy = sum(items.filter(g => g.checked && !g.sid), gt); // ticked before bought-items were logged
-  const fromList = sum(items.filter(g => g.checked), gt);
-  const spent = logged + legacy, other = Math.max(0, spent - fromList);
-  const onList = sum(items.filter(g => !g.checked), gt);
-  const budget = V.budget, left = budget - spent, after = left - onList;
+  const A = E.asbeza(ym), { budget, left, after, onList, fromList, other } = A;
+  // Move an item up/down; usual items remember the order for next months
+  const move = (i, d) => {
+    const j = i + d; if (j < 0 || j >= items.length) return;
+    const list = [...items]; [list[i], list[j]] = [list[j], list[i]];
+    setM({ groceries: list });
+    list.forEach((g, k) => { const t = g.tpl && E.tpl.find(x => x.id === g.tpl); if (t && t.ord !== k) { const { id, ...d2 } = t; put('grocerytpl', id, { ...d2, ord: k }); } });
+  };
+  const hiddenBills = BILLS.filter(k => E.hidden.has(k));
   return <>
-    <Card title="Asbeza" action={<span className="muted">{items.filter(g => g.checked).length}/{items.length} bought</span>}>
+    <Card title="Asbeza" action={items.length > 1 ? <button className="lnk" onClick={() => setSort(!sort)}>{sort ? <><I n="check" s={16} />Done</> : <><I n="up" s={16} />Reorder</>}</button> : <span className="muted">{A.done}/{A.total} bought</span>}>
       <div className="asb">
         <div className="asbtop">
           <span><small>Left from the budget</small><b className={left < 0 ? 'neg' : ''}>{f(left)} <em>ETB</em></b></span>
@@ -84,20 +74,25 @@ function Costs(c) {
         </div>
         {budget > 0 ? <>
           <div className="meter" aria-hidden="true"><i style={{ width: Math.min(100, fromList / budget * 100) + '%' }} /><i className="o" style={{ width: Math.min(100, other / budget * 100) + '%' }} /><i className="l" style={{ width: Math.min(100, Math.max(0, Math.min(onList, left)) / budget * 100) + '%' }} /></div>
-          <div className="legend"><span><i className="dotc a" />Bought {f(fromList)}</span>{other > 0 && <span><i className="dotc o" />Other asbeza {f(other)}</span>}<span><i className="dotc l" />Still on list {f(onList)}</span></div>
-          {onList > 0 && <p className={'hint ' + (after < 0 ? 'warn' : 'ok')}><I n={after < 0 ? 'trend' : 'check'} s={16} />{after < 0 ? `The rest of the list costs ${f(onList)}, which is ${f(-after)} more than what's left.` : `After the rest of the list you'll still have ${f(after)} ETB.`}</p>}
+          <div className="legend"><span><i className="dotc a" />Bought {f(fromList)}</span>{other > 0 && <span><i className="dotc o" />Other asbeza {f(other)}</span>}<span><i className="dotc l" />Still to buy {f(onList)}</span></div>
+          {onList > 0 && <p className={'hint ' + (after < 0 ? 'warn' : 'ok')}><I n={after < 0 ? 'trend' : 'check'} s={16} />{after < 0 ? `What's still to buy costs about ${f(onList)}, which is ${f(-after)} more than what's left.` : `After buying the rest you'll still have about ${f(after)} ETB.`}</p>}
         </> : <p className="hint warn"><I n="bag" s={16} />Set a monthly budget above. Until then the plan uses your list total ({f(V.groc)} ETB).</p>}
       </div>
       {!m.groceries && E.tpl.length > 0 && <button className="wide alt" onClick={() => setM({ groceries: E.tpl.map(t => ({ id: uid(), name: t.name, qty: t.qty || 1, unit: t.unit || 'pcs', price: E.priceAt(t.name, t.price, ym), tpl: t.id, checked: false })) })}><I n="refresh" s={18} />Load usual items ({E.tpl.length})</button>}
-      {items.map(g => <Row key={g.id} onClick={() => open('grocery', g)} right={<b className={g.checked ? 'muted' : ''}>{f(gt(g))}</b>}>
-        <Ck on={g.checked} fn={() => buy(g)} label="Bought" />
-        <span className={'tx' + (g.checked ? ' done' : '')}>{g.name}<small>{g.unit === 'birr' ? 'Fixed amount' : `${g.qty || 1} ${g.unit || 'pcs'} × ${f(g.price)} ETB`}{g.tpl ? ' · usual' : ''}</small></span>
-      </Row>)}
-      {!items.length && !E.tpl.length && <Empty ic="bag">Add what you buy for the house. Tick an item when it's bought and it comes off the budget.</Empty>}
-      <button className="wide ghost" onClick={() => open('grocery', null)}><I n="plus" s={18} />Add item</button>
+      {A.st.map(({ g, got, want, rest, done, part, spent, bs }, i) => sort
+        ? <div className="it" key={g.id}><Badge n="bag" tone="mute" /><span className="tx">{g.name}<small>{g.unit === 'birr' ? 'Fixed amount' : `${want} ${g.unit}`}</small></span>
+            <span className="mv"><button type="button" className="ic" aria-label={'Move ' + g.name + ' up'} disabled={i === 0} onClick={() => move(i, -1)}><I n="up" s={18} /></button><button type="button" className="ic" aria-label={'Move ' + g.name + ' down'} disabled={i === items.length - 1} onClick={() => move(i, 1)}><I n="down" s={18} /></button></span></div>
+        : <Row key={g.id} onClick={() => open('grocery', g)} right={<span className="r"><b className={done ? 'muted' : ''}>{f(bs.length ? spent : gt(g))}</b>{part && <small>+{f(rest * g.price)} to go</small>}</span>}>
+          <Ck on={done} part={part} fn={() => open('buy', g)} label={'Bought ' + g.name} />
+          <span className={'tx' + (done ? ' done' : '')}>{g.name}<small>{g.unit === 'birr' ? (done ? 'Paid' : 'Fixed amount') : part ? `${got} of ${want} ${g.unit} bought · ${rest} ${g.unit} left` : done ? `${got} ${g.unit} bought${bs.length > 1 ? ` in ${bs.length} buys` : ''}` : `${want} ${g.unit} × ${f(g.price)} ETB`}{g.tpl ? ' · usual' : ''}</small></span>
+        </Row>)}
+      {!items.length && !E.tpl.length && <Empty ic="bag">Add what you buy for the house. Tick an item when you buy it (all or part) and it comes off the budget.</Empty>}
+      {!sort && <button className="wide ghost" onClick={() => open('grocery', null)}><I n="plus" s={18} />Add item</button>}
     </Card>
-    <Card title="Bills & fixed costs" action={paidHead(V, k => BILLS.includes(k), ym, E) || <span className="muted">{f(sum(BILLS, k => m.fixed[k]))} ETB</span>}>
-      {BILLS.map(k => <Row ic={FI[k]} tone={m.paid[k] ? 'g' : ''} key={k} right={<Amount v={m.fixed[k]} on={v => setM({ fixed: { ...m.fixed, [k]: v } })} />}><span className="tx">{k}{PRICEY.has(k) && <small>Follows prices</small>}{(m.fixed[k] || 0) > 0 && <span className="chips2"><PaidChip k={k} m={m} ym={ym} setM={setM} E={E} /></span>}</span></Row>)}
+    <Card title="Bills & fixed costs" action={paidHead(V, k => E.bills.some(b => b.key === k), ym, E) || <span className="muted">{f(sum(E.bills, b => m.fixed[b.key]))} ETB</span>}>
+      {E.bills.map(b => <Row ic={FI[b.key] || 'receipt'} tone={m.paid[b.key] ? 'g' : ''} key={b.key} onClick={() => open('bill', b)} right={<Amount v={m.fixed[b.key]} on={v => setM({ fixed: { ...m.fixed, [b.key]: v } })} />}><span className="tx">{b.name}{b.pricey && <small>Follows prices</small>}{(m.fixed[b.key] || 0) > 0 && <span className="chips2"><PaidChip k={b.key} m={m} ym={ym} setM={setM} E={E} /></span>}</span></Row>)}
+      <button className="wide ghost" onClick={() => open('bill', null)}><I n="plus" s={18} />Add a bill</button>
+      {hiddenBills.length > 0 && <small className="foot">Removed: {hiddenBills.join(', ')}. <button className="lnk in" onClick={() => put('setting', 'main', { ...E.settings, hiddenBills: [] })}>Bring back</button></small>}
     </Card>
     <Card title="Loans" action={paidHead(V, k => k.startsWith('loan:'), ym, E)}>
       {E.loans.filter(l => idx(ym) < E.loanEnd(l)).map(l => {
@@ -204,6 +199,78 @@ function Fund({ E, value, onChange, exclude, monthly, free }) {
 // "Mark paid" chip for monthly costs (like "Mark received" on salaries). Only for this month and earlier.
 export const PaidChip = ({ k, m, ym, setM, E, word = 'paid' }) => ym > E.now ? null : <em className={'chip ' + (m.paid[k] ? 'ok' : '')} role="button" onClick={e => { e.stopPropagation(); setM({ paid: { ...m.paid, [k]: !m.paid[k] } }); }}>{m.paid[k] ? <><I n="check" s={12} />{word[0].toUpperCase() + word.slice(1)}</> : 'Mark ' + word}</em>;
 const paidHead = (V, keys, ym, E) => { const xs = V.payables.filter(x => keys(x.key)); if (!xs.length || ym > E.now) return null; const n = xs.filter(x => x.paid).length, due = sum(xs.filter(x => !x.paid), x => x.amt); return <span className={'muted' + (n === xs.length ? ' g' : '')}>{n === xs.length ? 'All paid' : `${n}/${xs.length} paid · ${f(due)} to pay`}</span>; };
+
+// Tick an item: record how much you bought now and at what price (starts at the planned price). Each purchase is logged as Asbeza spending.
+export function BuySheet({ E, m, ym, setM, put, del, close, toast, me, g: g0 }) {
+  const g = (m.groceries || []).find(x => x.id === g0.id) || g0;
+  const st = gStatus(g), birr = g.unit === 'birr';
+  const [qty, setQty] = useState(st.rest || g.qty || 1);
+  const [price, setPrice] = useState(g.price);
+  const [k, setK] = useState(0);
+  const date = ym === E.now ? todayISO() : ym < E.now ? `${ym}-${p2(daysIn(ym))}` : `${ym}-01`;
+  const total = birr ? price || 0 : (qty || 0) * (price || 0);
+  const save = (all) => {
+    const q = birr ? 1 : all ? st.rest : qty, sid = uid(), b = { id: uid(), qty: q, price, sid, date };
+    put('spend', sid, { date, amount: buyAmt(b, g), bucket: 'Asbeza', note: birr ? g.name : `${g.name} ${q} ${g.unit}`, by: me.role, at: Date.now(), gid: g.id });
+    const buys = [...st.bs.filter(x => x.id !== 'legacy'), ...st.bs.filter(x => x.id === 'legacy').map(x => ({ ...x, id: uid() })), b];
+    const done = birr || buys.reduce((a, x) => a + x.qty, 0) >= (g.qty || 1) - 1e-9;
+    setM({ groceries: m.groceries.map(x => (x.id === g.id ? { ...x, buys, checked: done, sid: undefined } : x)) });
+    toast(done ? `${g.name}: all bought` : `${g.name}: ${q} ${g.unit} bought`); close();
+  };
+  const remove = b => {
+    if (b.sid) del('spend', b.sid);
+    const buys = st.bs.filter(x => x !== b).map(x => (x.id === 'legacy' ? { ...x, id: uid() } : x));
+    const done = birr ? buys.length > 0 : buys.reduce((a, x) => a + x.qty, 0) >= (g.qty || 1) - 1e-9;
+    setM({ groceries: m.groceries.map(x => (x.id === g.id ? { ...x, buys, checked: done, sid: undefined } : x)) });
+    setK(k + 1);
+  };
+  const editPrice = (b, p) => {
+    if (!(p > 0)) return;
+    const buys = st.bs.map(x => (x === b ? { ...x, id: x.id === 'legacy' ? uid() : x.id, price: p } : x));
+    if (b.sid) { const sp = E.list('spend').find(x => x.id === b.sid); if (sp) { const { id, ...d } = sp; put('spend', id, { ...d, amount: buyAmt({ ...b, price: p }, g) }); } }
+    setM({ groceries: m.groceries.map(x => (x.id === g.id ? { ...x, buys, sid: undefined } : x)) });
+  };
+  return <Sheet open title={g.name} onClose={close}
+    foot={st.done ? <button onClick={close}>Done</button> : <>{!birr && st.bs.length === 0 && <button className="alt" disabled={!(price > 0)} onClick={() => save(true)}>Bought all</button>}<button disabled={!(price > 0) || (!birr && !(qty > 0))} onClick={() => save(false)}>{birr ? 'Mark paid' : `Add ${qty || 0} ${g.unit}`}</button></>}>
+    {!birr && <div className="calc"><b>{st.got} of {st.want} {g.unit}</b> bought{st.rest > 0 ? ` · ${st.rest} ${g.unit} left` : ' · all done'}</div>}
+    {st.bs.length > 0 && <Field label="Purchases" hint="Fix a price if you paid something different. It updates the Asbeza spending too.">
+      <div className="buys" key={k}>{st.bs.map((b, i) => <div className="buyr" key={b.id + i}>
+        <span>{birr ? 'Paid' : `${b.qty} ${g.unit}`}{b.date && <small>{new Date(b.date + 'T12:00').toLocaleDateString('en', { month: 'short', day: 'numeric' })}</small>}</span>
+        <Money value={b.price} onChange={p => editPrice(b, p)} suffix={birr ? 'ETB' : `/${g.unit}`} />
+        <b>{f(buyAmt(b, g))}</b>
+        <button type="button" className="ic" aria-label="Remove purchase" onClick={() => remove(b)}><I n="x" s={16} /></button>
+      </div>)}</div>
+    </Field>}
+    {!st.done && <>
+      <div className="two">
+        {!birr && <Field label="How much now?"><Money plain value={qty} onChange={setQty} suffix={g.unit} /></Field>}
+        <Field label={birr ? 'Amount paid' : `Price per ${g.unit}`} hint={price === g.price ? 'Planned price' : `Planned: ${f(g.price)}`}><Money value={price} onChange={setPrice} /></Field>
+      </div>
+      {!birr && total > 0 && <div className="calc">= <b>{f(total)} ETB</b>{qty < st.rest ? `. The other ${Math.round((st.rest - qty) * 1000) / 1000} ${g.unit} stay on the list.` : ''}</div>}
+    </>}
+  </Sheet>;
+}
+
+export function BillSheet({ E, m, setM, put, del, close, toast, b }) {
+  const [name, setName] = useState(b?.name || '');
+  const [pricey, setPricey] = useState(b ? b.pricey : false);
+  const [amt, setAmt] = useState(b ? m.fixed[b.key] ?? null : null);
+  const save = () => {
+    let key = b?.key;
+    if (!b || b.custom) { const id = b?.id || uid(); key = 'bill:' + id; put('bill', id, { name: name.trim(), pricey, ord: b ? E.list('bill').find(x => x.id === id)?.ord ?? 0 : E.list('bill').length }); }
+    if ((amt || 0) !== (m.fixed[key] || 0)) setM({ fixed: { ...m.fixed, [key]: amt || 0 } });
+    toast(b ? 'Saved' : `${name.trim()} added`); close();
+  };
+  const remove = () => {
+    if (b.custom) del('bill', b.id); else put('setting', 'main', { ...E.settings, hiddenBills: [...(E.settings.hiddenBills || []), b.key] });
+    toast(`${b.name} removed`); close();
+  };
+  return <Sheet open title={b ? b.name : 'Add a bill'} onClose={close} foot={<Foot onDel={b ? remove : null} delText="Remove" save={save} ok={!!name.trim()} />}>
+    {(!b || b.custom) ? <Field label="Name"><Text value={name} onChange={setName} placeholder="e.g. Maid, DSTV, School fees, Gym" icon="receipt" autoFocus={!b} /></Field> : <div className="calc">This is a built-in bill. You can change the amount, or remove it if you don't have it.</div>}
+    <Field label="Amount this month" hint="Next months start from this amount."><Money value={amt} onChange={setAmt} /></Field>
+    {(!b || b.custom) && <Toggle ic="trend" on={pricey} onChange={setPricey} title="Follows prices" sub="Goes up with inflation in future months (like electricity or transport). Leave off for fixed amounts like rent." />}
+  </Sheet>;
+}
 
 const Foot = ({ onDel, delText = 'Delete', save, ok = true, saveText = 'Save' }) => <>{onDel && <button className="danger" onClick={onDel}><I n="trash" s={18} />{delText}</button>}<button disabled={!ok} onClick={save}>{saveText}</button></>;
 
@@ -317,12 +384,11 @@ export function GrocerySheet({ E, m, setM, put, del, close, g, me }) {
     let tpl = g?.tpl;
     if (usual) { tpl ||= uid(); put('grocerytpl', tpl, it); } else if (tpl) { del('grocerytpl', tpl); tpl = undefined; }
     const list = m.groceries || [];
-    if (g?.checked && g.sid) { const sp = E.list('spend').find(x => x.id === g.sid); if (sp) { const { id, ...d } = sp; put('spend', id, { ...d, amount: gt(it), note: it.name }); } }
     setM({ groceries: g ? list.map(x => (x.id === g.id ? { ...x, ...it, tpl } : x)) : [...list, { id: uid(), ...it, tpl, checked: false }] });
     close();
   };
   return <Sheet open title={g ? 'Edit item' : 'Add asbeza item'} onClose={close}
-    foot={<Foot onDel={g ? () => { if (g.sid) del('spend', g.sid); setM({ groceries: m.groceries.filter(x => x.id !== g.id) }); close(); } : null} delText="Remove" save={save} ok={name.trim() && price > 0} />}>
+    foot={<Foot onDel={g ? () => { buysOf(g).forEach(b => b.sid && del('spend', b.sid)); setM({ groceries: m.groceries.filter(x => x.id !== g.id) }); close(); } : null} delText="Remove" save={save} ok={name.trim() && price > 0} />}>
     <Field label="Item"><Text value={name} onChange={setName} placeholder="e.g. Teff, Oil, Sugar" icon="bag" /></Field>
     <Field label="Unit"><Chips value={unit} options={UNITS} onChange={setUnit} /></Field>
     <div className="two">
@@ -330,7 +396,7 @@ export function GrocerySheet({ E, m, setM, put, del, close, g, me }) {
       <Field label={birr ? 'Amount' : `Price per ${unit}`}><Money value={price} onChange={setPrice} /></Field>
     </div>
     {!birr && price > 0 && <div className="calc">= <b>{f((qty || 1) * price)} ETB</b></div>}
-    {g?.checked && <div className="calc ok"><I n="check" s={16} />Bought. Changing the price here also fixes the Asbeza spending.</div>}
+    {g && buysOf(g).length > 0 && (() => { const st = gStatus(g); return <div className="calc ok"><I n="check" s={16} />{g.unit === 'birr' ? `Paid ${f(st.spent)} ETB` : `Bought ${st.got} of ${st.want} ${g.unit} for ${f(st.spent)} ETB`}. The price here is the plan for what's left; what you paid is kept with each purchase (tick the box to see or change).</div>; })()}
     {rate != null && <div className="calc"><I n="trend" s={16} />Price trend: {rate >= 0 ? '+' : ''}{(rate * 100).toFixed(1)}% a month</div>}
     <Toggle ic="repeat" on={usual} onChange={setUsual} title="Usual item" sub="Bought every month, loads automatically next month" />
   </Sheet>;

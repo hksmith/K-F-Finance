@@ -13,6 +13,15 @@ export const TITHE = 0.1;
 const VOL = 0.035;
 
 export const gt = g => (g.unit === 'birr' ? g.price : (g.qty || 1) * g.price);
+// Asbeza items can be bought in parts at different prices: g.buys = [{ id, qty, price, sid (spend entry), date }]
+// Old data (ticked before purchases existed) counts as one purchase of the whole item at the planned price.
+export const buysOf = g => g.buys || (g.checked ? [{ id: 'legacy', qty: g.unit === 'birr' ? 1 : g.qty || 1, price: g.price, sid: g.sid }] : []);
+export const buyAmt = (b, g) => (g.unit === 'birr' ? b.price : b.qty * b.price);
+export const gStatus = g => {
+  const bs = buysOf(g), birr = g.unit === 'birr', want = birr ? 1 : g.qty || 1;
+  const got = birr ? (bs.length ? 1 : 0) : sum(bs, b => b.qty), rest = Math.max(0, Math.round((want - got) * 1000) / 1000);
+  return { bs, got, want, rest, done: rest <= 0, part: !!bs.length && rest > 0, spent: sum(bs, b => buyAmt(b, g)), unlogged: sum(bs.filter(b => !b.sid), b => buyAmt(b, g)), restCost: birr ? (bs.length ? 0 : g.price) : rest * g.price };
+};
 export const f = n => Math.round(n || 0).toLocaleString();
 export const p2 = n => String(n).padStart(2, '0');
 export const nowYM = () => { const d = new Date(); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}`; };
@@ -70,7 +79,13 @@ export function engine(docs) {
   const months = docs.month || {};
   const keys = Object.keys(months).sort();
   const now = nowYM();
-  const salaries = list('salary'), loans = list('loan'), savings = list('saving'), cats = list('cat'), tpl = list('grocerytpl'), equbs = list('equb');
+  const hidden = new Set(settings.hiddenBills || []);
+  const bills = [
+    ...BILLS.filter(k => !hidden.has(k)).map(k => ({ key: k, name: k, pricey: PRICEY.has(k) })),
+    ...list('bill').sort((a, b) => (a.ord ?? 0) - (b.ord ?? 0)).map(b => ({ key: 'bill:' + b.id, id: b.id, name: b.name, pricey: !!b.pricey, custom: true })),
+  ];
+  const isPricey = k => PRICEY.has(k) || !!bills.find(b => b.key === k)?.pricey;
+  const salaries = list('salary'), loans = list('loan'), savings = list('saving'), cats = list('cat'), tpl = list('grocerytpl').sort((a, b) => (a.ord ?? 1e9) - (b.ord ?? 1e9)), equbs = list('equb');
 
   // ---------- spending log ----------
   const spends = list('spend').sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.at || 0) - (a.at || 0)));
@@ -84,7 +99,12 @@ export function engine(docs) {
 
   // ---------- grocery price trends ----------
   const hist = {};
-  keys.forEach(k => (months[k].groceries || []).forEach(g => { if (g.price > 0 && g.unit !== 'birr') (hist[g.name.toLowerCase()] ||= []).push({ i: idx(k), p: g.price }); }));
+  keys.forEach(k => (months[k].groceries || []).forEach(g => {
+    if (g.unit === 'birr') return;
+    const bs = (g.buys || []).filter(b => b.qty > 0 && b.price > 0), q = sum(bs, b => b.qty);
+    const p = q > 0 ? sum(bs, b => b.qty * b.price) / q : g.price; // average price really paid, else the planned price
+    if (p > 0) (hist[g.name.toLowerCase()] ||= []).push({ i: idx(k), p });
+  }));
   const rates = {};
   // Monthly price growth of an item: its own trend (log-linear fit) blended with inflation; more history = more trust.
   const itemRate = name => {
@@ -118,8 +138,13 @@ export function engine(docs) {
     const prev = months[from];
     const grow = Math.max(0, idx(ym) - Math.max(idx(from), idx(now)));
     const g = Math.pow(1 + r, grow);
-    const fixed = Object.fromEntries(Object.entries(prev.fixed || {}).map(([k, v]) => [k, PRICEY.has(k) ? Math.round(v * g) : v]));
-    const groceries = prev.groceries?.map(x => ({ ...x, checked: false, sid: undefined, price: grow && x.unit !== 'birr' ? Math.round(x.price * Math.pow(1 + itemRate(x.name), grow) * 100) / 100 : x.price }));
+    const fixed = Object.fromEntries(Object.entries(prev.fixed || {}).map(([k, v]) => [k, isPricey(k) ? Math.round(v * g) : v]));
+    const groceries = prev.groceries?.map(x => {
+      // next month starts from the average price you really paid (if you bought it), grown by its trend for future months
+      const bs = (x.buys || []).filter(b => b.qty > 0 && b.price > 0), q = sum(bs, b => b.qty);
+      const base0 = x.unit !== 'birr' && q > 0 ? Math.round(sum(bs, b => b.qty * b.price) / q * 100) / 100 : x.price;
+      return { ...x, checked: false, sid: undefined, buys: undefined, price: grow && x.unit !== 'birr' ? Math.round(base0 * Math.pow(1 + itemRate(x.name), grow) * 100) / 100 : base0 };
+    });
     const incomes = (prev.incomes || []).filter(i => !i.once); // one-off incomes stay in their month
     return (baseMemo[ym] = { m: norm({ incomes, fixed, groceries }), stored: false, from, grow });
   };
@@ -184,9 +209,9 @@ export function engine(docs) {
     const cat = cats.filter(c => !(c.end && ym > c.end)).map(c => ({ ...c, ...catPlan(c, ym, m) })); // ended costs drop out
     const groc = sum(m.groceries || [], gt); // items on the list
     const budget = m.fixed.Asbeza || 0, asb = budget || groc; // planned Asbeza = the budget (or the list if no budget yet)
-    const bought = sum((m.groceries || []).filter(g => g.checked), gt);
+    const bought = sum(m.groceries || [], g => gStatus(g).spent);
     const rows = [
-      ...BILLS.map(k => [k, m.fixed[k] || 0, k]), ['Asbeza', asb, 'Asbeza'],
+      ...bills.map(b => [b.name, m.fixed[b.key] || 0, b.key]), ['Asbeza', asb, 'Asbeza'],
       ...activeLoans.map(l => ['Loan: ' + l.name, l.pay]),
       ...eq.map(q => ['Equb: ' + q.name, q.pay]),
       ...sav.map(s => ['Savings: ' + s.name, s.amt]),
@@ -195,12 +220,12 @@ export function engine(docs) {
     const spent = sum(rows, x => x[1]);
     const saved = sum(sav, s => s.amt);
     const essentials = spent - saved;
-    const pricey = sum(BILLS.filter(k => PRICEY.has(k)), k => m.fixed[k]) + asb;
+    const pricey = sum(bills.filter(b => b.pricey), b => m.fixed[b.key]) + asb;
     const k = idx(ym) - idx(now);
     const band = k > 0 ? pricey * VOL * Math.sqrt(k) + sum(cat.filter(c => c.kind === 'sometimes'), c => c.amt * 0.5) * Math.min(1, k / 3) : 0;
     // Monthly costs you can tick as paid (bills, loans, equb, every-month categories)
     const payables = [
-      ...BILLS.filter(k => (m.fixed[k] || 0) > 0).map(k => ({ key: k, name: k, amt: m.fixed[k] })),
+      ...bills.filter(b => (m.fixed[b.key] || 0) > 0).map(b => ({ key: b.key, name: b.name, amt: m.fixed[b.key] })),
       ...activeLoans.map(l => ({ key: 'loan:' + l.id, name: l.name, amt: l.pay })),
       ...eq.map(q => ({ key: 'equb:' + q.id, name: q.name, amt: q.pay })),
       ...cat.filter(c => c.kind !== 'sometimes' && c.amt > 0).map(c => ({ key: 'cat:' + c.id, name: c.name, amt: c.amt })),
@@ -209,17 +234,25 @@ export function engine(docs) {
     return (viewMemo[ym] = { ym, ...b, m, inc, total: inc.total, tithe, net, loans: activeLoans, payables, unpaid: sum(payables.filter(x => !x.paid), x => x.amt), eq, eqIn, eqFree, sav, cat, groc, budget, asb, bought, rows, spent, saved, essentials, left: net - spent + eqFree, band, ahead: k });
   };
 
+  // Asbeza budget status for a month: bought from the list, other asbeza logged in Spend, what's still on the list
+  const asbeza = ym => {
+    const v = view(ym), items = v.m.groceries || [], st = items.map(g => ({ g, ...gStatus(g) }));
+    const fromList = sum(st, x => x.spent), spent = (actual(ym).Asbeza || 0) + sum(st, x => x.unlogged);
+    const onList = sum(st, x => x.restCost), left = v.budget - spent;
+    return { st, fromList, spent, other: Math.max(0, spent - fromList), onList, budget: v.budget, left, after: left - onList, done: st.filter(x => x.done).length, total: items.length };
+  };
+
   // Things you can log spending against (planned lines that are real spending, not transfers)
   const buckets = ym => {
     const v = view(ym);
     return [
       { key: 'Asbeza', label: 'Asbeza', plan: v.asb },
-      ...BILLS.filter(k => (v.m.fixed[k] || 0) > 0 || k.startsWith('Transport')).map(k => ({ key: k, label: k, plan: v.m.fixed[k] || 0 })),
+      ...bills.filter(b => (v.m.fixed[b.key] || 0) > 0 || b.key.startsWith('Transport')).map(b => ({ key: b.key, label: b.name, plan: v.m.fixed[b.key] || 0 })),
       ...v.cat.map(c => ({ key: 'cat:' + c.id, label: c.name, plan: c.amt, kind: c.kind })),
       { key: 'other', label: 'Other', plan: 0 },
     ];
   };
-  const bucketLabel = key => key === 'Groceries' ? 'Asbeza' : key === 'other' ? 'Other' : key.startsWith('cat:') ? (cats.find(c => 'cat:' + c.id === key)?.name || 'Removed category') : key;
+  const bucketLabel = key => key === 'Groceries' ? 'Asbeza' : key.startsWith('bill:') ? (bills.find(b => b.key === key)?.name || 'Removed bill') : key === 'other' ? 'Other' : key.startsWith('cat:') ? (cats.find(c => 'cat:' + c.id === key)?.name || 'Removed category') : key;
 
   // "Sometimes" category pot: what you set aside since it started, minus what you spent from it
   const pot = (c, ym) => {
@@ -294,5 +327,5 @@ export function engine(docs) {
     };
   };
 
-  return { list, settings, r, now, view, base, balance, target, goalETA, forecast, events, year, itemRate, priceAt, lastPrice, tpl, loans, savings, salaries, cats, equbs, spends, spendByMonth, actual, buckets, bucketLabel, pot, realAvg, loggedMonths, loanEnd, share, keys, ecLabel, netOf };
+  return { list, settings, r, now, view, base, balance, target, goalETA, forecast, events, year, itemRate, priceAt, lastPrice, tpl, loans, savings, salaries, cats, equbs, spends, spendByMonth, actual, buckets, bucketLabel, pot, realAvg, loggedMonths, loanEnd, share, keys, ecLabel, netOf, bills, asbeza, hidden };
 }

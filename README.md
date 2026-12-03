@@ -62,3 +62,9 @@ Open the site on each phone → "Add to Home Screen". Open it once online before
 - **Mark saved** on every saving (including the emergency fund) for this month and earlier. Saved amounts move from "Still promised" to "Spent, paid & saved" in Money right now.
 - Home **checklist**: "This month: 3 of 14 done" — salaries received, costs/loans/equb paid, savings saved — with what's not done yet.
 - "Worth a look" savings tip only shows when you're meaningfully below 20% (more than 1% of pay or 500 ETB short) and says how much more is needed.
+
+## v11
+- **Asbeza purchases**: ticking an item opens "how much now?" (default: what's left) and price per unit (default: planned price). Buy in parts (3 of 6 kg), at different prices; each purchase is logged as Asbeza spending and can be fixed or removed later. "Bought all" for one-tap buying.
+- Next month's price starts from the average price you really paid; price trends use real prices.
+- **Reorder** the Asbeza list (Reorder → ▲▼). Usual items remember the order.
+- **Bills**: add your own (name, amount, "follows prices"), tap any bill to edit, remove built-in ones you don't have (with "Bring back"). New doc type `bill`.

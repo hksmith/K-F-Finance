@@ -3,7 +3,7 @@ import { useData, uid, API } from './store';
 import { engine, f, nowYM, idx, shift, label, short, ord, daysIn, todayISO, sum, skind, TITHE } from './calc';
 import { ecToday, ecLabel } from './ethiopian';
 import { I, Logo, Badge, Card, Row, Ck, Empty, Field, Text, Money, Select, Seg, Toggle, DateTime, Sheet, Ring, BalanceChart, useToast } from './ui';
-import { Budget, IncomeSheet, GrocerySheet, LoanSheet, EqubSheet, GoalSheet, FI } from './budget';
+import { Budget, IncomeSheet, GrocerySheet, LoanSheet, EqubSheet, GoalSheet, BuySheet, BillSheet, FI } from './budget';
 import { Spend, SpendSheet } from './spend';
 import { Insights } from './insights';
 
@@ -88,8 +88,7 @@ export default function App() {
   const endOfMonth = inHand + coming - promised;
   const dueBills = V.payables.filter(x => !x.paid && !x.key.startsWith('loan:') && !x.key.startsWith('equb:'));
   const items = m.groceries || [];
-  const asbSpent = (E.actual(ym).Asbeza || 0) + sum(items.filter(g => g.checked && !g.sid), g => (g.unit === 'birr' ? g.price : (g.qty || 1) * g.price));
-  const asbLeft = V.budget - asbSpent;
+  const A = E.asbeza(ym), asbSpent = A.spent, asbLeft = A.left;
   const emg = E.savings.find(s => skind(s) === 'emergency');
   const emgBal = emg && E.balance(emg, now), ess = E.view(now).essentials;
 
@@ -155,7 +154,7 @@ export default function App() {
       {V.budget > 0 && ym <= now && <button className="nextpay" onClick={() => { sessionStorage.setItem('kf_bseg', 'costs'); setTab('budget'); }}>
         <Badge n="bag" tone={asbLeft < 0 ? 'bad' : ''} /><span><small>Asbeza left</small><b className={asbLeft < 0 ? 'neg' : ''}>{f(asbLeft)} <span className="muted">of {f(V.budget)}</span></b>
           <span className="bar mini"><i className={asbLeft < 0 ? 'bad' : ''} style={{ width: Math.min(100, asbSpent / V.budget * 100) + '%' }} /></span></span>
-        <span className="r"><b>{items.filter(g => g.checked).length}/{items.length}</b><small>items bought</small></span></button>}
+        <span className="r"><b>{A.done}/{A.total}</b><small>items bought</small></span></button>}
 
       {ym <= now && (V.payables.length + V.inc.sal.length) > 0 && (() => {
         const items = [...V.inc.sal.filter(x => x.amt > 0).map(x => ({ name: `${x.owner}'s salary`, done: x.got, word: 'received' })), ...V.payables.map(x => ({ name: x.name, done: x.paid, word: x.saving ? 'saved' : 'paid' }))];
@@ -212,6 +211,8 @@ export default function App() {
 
     {sheet?.kind === 'income' && <IncomeSheet {...ctx} item={sheet.item} />}
     {sheet?.kind === 'grocery' && <GrocerySheet {...ctx} g={sheet.item} />}
+    {sheet?.kind === 'buy' && <BuySheet {...ctx} g={sheet.item} />}
+    {sheet?.kind === 'bill' && <BillSheet {...ctx} b={sheet.item} />}
     {sheet?.kind === 'loan' && <LoanSheet {...ctx} l={sheet.item} />}
     {sheet?.kind === 'equb' && <EqubSheet {...ctx} q={sheet.item} />}
     {sheet?.kind === 'goal' && <GoalSheet {...ctx} {...sheet.item} />}

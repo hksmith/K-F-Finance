@@ -48,7 +48,7 @@ export const Row = ({ ic, tone, children, onClick, right }) => {
   const tap = onClick ? { role: 'button', tabIndex: 0, onClick, onKeyDown: e => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), onClick()) } : {};
   return <div className={'it' + (onClick ? ' tap' : '')} {...tap}>{ic && <Badge n={ic} tone={tone} />}{children}{right}{onClick && <I n="right" s={16} className="go" />}</div>;
 };
-export const Ck = ({ on, fn, label: l = 'Done' }) => <button type="button" className={'ck' + (on ? ' on' : '')} role="checkbox" aria-checked={!!on} aria-label={l} onClick={e => { e.stopPropagation(); fn(); }}>{on && <I n="check" s={14} />}</button>;
+export const Ck = ({ on, part, fn, label: l = 'Done' }) => <button type="button" className={'ck' + (on ? ' on' : part ? ' part' : '')} role="checkbox" aria-checked={on ? true : part ? 'mixed' : false} aria-label={l} onClick={e => { e.stopPropagation(); fn(); }}>{on ? <I n="check" s={14} /> : part ? <I n="minus" s={14} /> : null}</button>;
 export const Empty = ({ ic, children }) => <div className="empty"><I n={ic} s={22} /><span>{children}</span></div>;
 
 // ---------- money typing: live thousands separators, cursor kept in place ----------
