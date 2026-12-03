@@ -1,24 +1,29 @@
 # K&F Finance
+
 Backend (Node/Express + MongoDB) in `backend/`, frontend (React + Vite PWA) in `frontend/`.
 
 ## Backend on Render
+
 1. New **Web Service** → root dir `backend`, build `npm install`, start `npm start`.
 2. Env vars: copy `backend/.env.example`. Create VAPID keys with `npx web-push generate-vapid-keys`.
 3. Render free tier sleeps: ping `https://YOUR-API/api/health` every 5 min (UptimeRobot) or reminders will be late.
 
 ## Frontend
+
 `cd frontend && cp .env.example .env` → set `VITE_API_URL` → `npm i && npm run dev` (deploy `npm run build` as a Render Static Site / Vercel).
 Open the site on each phone → "Add to Home Screen". Open it once online before going offline. iPhone push needs iOS 16.4+ and the installed home-screen icon.
 
 ## What's new (v2)
+
 - New UI: labeled fields, custom dropdowns, toggles and bottom-sheet forms. Tap any row to edit it.
 - Salaries: recurring income with a pay day, a pay-day timeline and "Mark received". Other income counts for one month only.
-  Old incomes that used to repeat show a yellow chip — tap and turn on "This is a salary" to convert them.
+Old incomes that used to repeat show a yellow chip — tap and turn on "This is a salary" to convert them.
 - Loans: choose a savings goal to receive the payment once the loan is paid off (same % of take-home pay).
 - Plans → Forecast: 12/24-month savings projection with interest, inflation (Settings), per-item grocery price trends, likely ranges and goal dates.
 - No backend changes needed (new doc types `salary` and `setting` use the same sync).
 
 ## What's new (v3)
+
 - Navigation: Home · Budget (Income / Costs / Savings) · **Spend** (centre button) · Insights (Forecast / Year summary) · To-do.
 - **Spending log**: add what you both spent each day (Save + next for quick entry, or "Spent nothing"). Compared against the plan, with a month-end pace estimate.
 - **End-of-day reminder**: the server pushes "How much did you spend today?" at the time set in Settings (Addis Ababa time), only to whoever hasn't logged that day. Tapping it opens the add screen. Needs reminders turned on in To-do on each phone.
@@ -32,12 +37,15 @@ Open the site on each phone → "Add to Home Screen". Open it once online before
 - New doc types: `spend`, `equb` (no migration needed). Backend: new `Meta` collection for reminder bookkeeping.
 
 ## v4
+
 - Salary pay changes: Edit salary → "Change pay (drop or raise)" by % or ETB with a reason, either **only this month** (e.g. health insurance −10%) or **from this month on** (raise, permanent cut). History of lasting changes is listed and removable. Loan→savings shares use the usual pay, so one-month changes don't affect them.
 
 ## v5
+
 - Groceries and Asbeza merged: **Asbeza** is one monthly budget (Budget → Costs). Ticking an item as bought logs it as Asbeza spending, so "left from the budget" goes down (unticking undoes it). Anything logged as Asbeza in Spend also counts. Home shows "Asbeza left". Old "Groceries" spending entries are counted as Asbeza.
 
 ## v6
+
 - Home: **Money free right now** = income received so far (after 10%) − savings, loans & equb − logged spending, plus what's still coming and an end-of-month estimate.
 - Savings has three sections: **Emergency fund** (its own section, target = 3/6/12 months of costs), **Short-term** (target + number of months, monthly amount calculated) and **Ongoing**.
 - Any saving can start in a future month ("Plan it"); it appears when you reach that month.
@@ -46,36 +54,46 @@ Open the site on each phone → "Add to Home Screen". Open it once online before
 - Forecast only uses a category's real average once it has been logged in 2+ months.
 
 ## v7
+
 - Finished loans, equbs, short-term savings and ended costs disappear from the months after they finish (go back to an earlier month to edit or delete them).
 - Chips (small labels) have more padding and wrap cleanly.
 - Equb chip says "Collected" / "Our turn this month" relative to the month you're viewing.
 
 ## v8
+
 - **Mark paid** on monthly costs (bills, loans, equb, every-month categories), like "Mark received" on salaries. Card headers show "3/7 paid · 6,750 to pay". Only for this month and earlier.
 - "Money free right now" counts a cost ticked as paid as spent (without double counting if it was also logged) and lists what isn't paid yet.
 
 ## v9
+
 - Salaries count as received **only after "Mark received"**. The pay day is just the expected date; a passed pay day shows "Waiting for (late)".
 - Home card renamed **Money right now**: *In hand* = received this month (after 10%) − spent & paid so far; *Still promised* = savings + unpaid loans/equb + unused bills/budgets; plus an end-of-month estimate.
 
 ## v10
+
 - **Mark saved** on every saving (including the emergency fund) for this month and earlier. Saved amounts move from "Still promised" to "Spent, paid & saved" in Money right now.
 - Home **checklist**: "This month: 3 of 14 done" — salaries received, costs/loans/equb paid, savings saved — with what's not done yet.
 - "Worth a look" savings tip only shows when you're meaningfully below 20% (more than 1% of pay or 500 ETB short) and says how much more is needed.
 
 ## v11
+
 - **Asbeza purchases**: ticking an item opens "how much now?" (default: what's left) and price per unit (default: planned price). Buy in parts (3 of 6 kg), at different prices; each purchase is logged as Asbeza spending and can be fixed or removed later. "Bought all" for one-tap buying.
 - Next month's price starts from the average price you really paid; price trends use real prices.
 - **Reorder** the Asbeza list (Reorder → ▲▼). Usual items remember the order.
 - **Bills**: add your own (name, amount, "follows prices"), tap any bill to edit, remove built-in ones you don't have (with "Bring back"). New doc type `bill`.
 
 ## v12
+
 - Bills & fixed costs: "Mark paid" chips replaced by a big tick box on the left of each bill (green ✓ + "Paid", or "Not paid yet"). Future months show the bill icon instead. Long names wrap instead of being cut.
 
 ## v12.1
+
 - More reliable updates: the app always fetches the newest page from the server (not the phone's cache), deletes old saved copies, checks for updates whenever it's opened, and reloads itself once when a new version is installed.
 - Settings shows the **App version** so you can check which version the phone is running.
 
 ## v12.2
+
 - Back to the **"Mark paid" button** design for bills (tick boxes removed), made to fit narrow phones: buttons, "Follows prices" and names no longer break onto two lines; slightly narrower amount box and tighter spacing under 380px wide.
 - Keeps the v12.1 update fix. Settings → App version shows v12.2.
+
+just to update.
