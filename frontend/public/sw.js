@@ -1,11 +1,15 @@
-const C = 'kf-v11';
+const C = 'kf-v12.2';
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(['/', '/index.html']))); });
-self.addEventListener('activate', e => e.waitUntil(clients.claim()));
+// Remove caches from older versions so an old copy of the app can never be shown again
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => clients.claim())));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(C).then(x => x.put(e.request, c)); return r; })
-    .catch(() => caches.match(e.request).then(r => r || caches.match('/'))));
+  // Pages always come fresh from the server (skip the phone's HTTP cache); the saved copy is only for offline
+  const page = e.request.mode === 'navigate';
+  e.respondWith(fetch(page ? new Request(e.request, { cache: 'no-store' }) : e.request)
+    .then(r => { if (r.ok) { const c = r.clone(); caches.open(C).then(x => x.put(page ? '/' : e.request, c)); } return r; })
+    .catch(() => caches.match(page ? '/' : e.request).then(r => r || caches.match('/'))));
 });
 self.addEventListener('push', e => {
   const d = e.data ? e.data.json() : {};

@@ -296,3 +296,18 @@ nav .fab.on{box-shadow:0 0 0 6px #0c1826,0 0 0 9px #3d9bff55,0 8px 24px #3d9bffa
 .buyr{display:grid;grid-template-columns:64px 1fr auto 36px;gap:8px;align-items:center}
 .buyr>span{font-weight:700;font-size:13px}.buyr>span small{font-weight:500}.buyr .inp{height:46px}.buyr>b{min-width:56px;text-align:right}
 .buyr{grid-template-columns:52px minmax(0,1fr) auto 36px}.buyr>*{min-width:0}.buyr .inp{padding:0 10px}.buyr .sfx{font-size:11px}
+/* v12: bills paid tick */
+.ck.big{width:40px;height:40px;border-radius:13px;border:2px solid #4b5d72;background:#ffffff06}
+.ck.big.on{background:var(--ok);border-color:var(--ok);color:#06231a}
+.tx.bill small{display:flex;align-items:center;gap:4px}
+.tx.ispaid small{color:var(--g);font-weight:700}
+.tx.ispaid{color:var(--t2)}
+.it:has(.tx.ispaid) .amt input{color:var(--t2)}
+.tx.bill{line-height:1.3}
+.it .amt input{width:76px}.it .amt{padding:0 8px 0 2px}
+
+/* v12.2: keep the "Mark paid" chip design but never squeeze it on narrow phones */
+.chip{white-space:nowrap}
+.tx small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it .amt{gap:4px}.it .amt input{width:72px}
+@media (max-width:380px){.app{padding-left:12px;padding-right:12px}section{padding:16px 14px}.it{gap:10px}.bd{width:36px;height:36px;border-radius:12px}.it .amt input{width:64px;font-size:15px}.amt span{font-size:10px}}

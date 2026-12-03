@@ -90,7 +90,7 @@ function Costs(c) {
       {!sort && <button className="wide ghost" onClick={() => open('grocery', null)}><I n="plus" s={18} />Add item</button>}
     </Card>
     <Card title="Bills & fixed costs" action={paidHead(V, k => E.bills.some(b => b.key === k), ym, E) || <span className="muted">{f(sum(E.bills, b => m.fixed[b.key]))} ETB</span>}>
-      {E.bills.map(b => <Row ic={FI[b.key] || 'receipt'} tone={m.paid[b.key] ? 'g' : ''} key={b.key} onClick={() => open('bill', b)} right={<Amount v={m.fixed[b.key]} on={v => setM({ fixed: { ...m.fixed, [b.key]: v } })} />}><span className="tx">{b.name}{b.pricey && <small>Follows prices</small>}{(m.fixed[b.key] || 0) > 0 && <span className="chips2"><PaidChip k={b.key} m={m} ym={ym} setM={setM} E={E} /></span>}</span></Row>)}
+      {E.bills.map(b => <Row ic={FI[b.key] || 'receipt'} tone={m.paid[b.key] ? 'g' : ''} key={b.key} onClick={() => open('bill', b)} right={<Amount v={m.fixed[b.key]} on={v => setM({ fixed: { ...m.fixed, [b.key]: v } })} />}><span className="tx bill">{b.name}{b.pricey && <small>Follows prices</small>}{(m.fixed[b.key] || 0) > 0 && <span className="chips2"><PaidChip k={b.key} m={m} ym={ym} setM={setM} E={E} /></span>}</span></Row>)}
       <button className="wide ghost" onClick={() => open('bill', null)}><I n="plus" s={18} />Add a bill</button>
       {hiddenBills.length > 0 && <small className="foot">Removed: {hiddenBills.join(', ')}. <button className="lnk in" onClick={() => put('setting', 'main', { ...E.settings, hiddenBills: [] })}>Bring back</button></small>}
     </Card>

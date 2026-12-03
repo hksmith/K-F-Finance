@@ -246,6 +246,7 @@ function SettingsSheet({ E, put, close, toast, me, logout }) {
     <div className="who"><i className="av">{me.name[0].toUpperCase()}</i><span><b>{me.name}</b><small>{me.role === 'Kal' ? 'Husband' : 'Wife'} · this phone</small></span><button className="lnk" onClick={logout}>Switch person</button></div>
     <Toggle ic="bell" on={remind} onChange={setRemind} title="End-of-day spending reminder" sub="A notification if you haven't logged anything that day. Turn on reminders in To-do on each phone." />
     {remind && <Field label="Remind at (Addis Ababa time)"><Select value={at} onChange={setAt} options={['18:00', '19:00', '20:00', '20:30', '21:00', '21:30', '22:00', '23:00']} icon="clock" /></Field>}
+    <Field label="App version" hint="If this doesn't show the latest version after an update, close the app fully and open it again."><div className="inp ro"><b>v12.2</b><span className="sfx">Mark paid buttons</span></div></Field>
     <Field label="Expected yearly inflation" hint="Used to grow market-priced costs in future months. Ethiopia's official rate was 14.9% in Sep 2026. Shared with both phones.">
       <Money plain value={infl} onChange={setInfl} suffix="% / yr" />
     </Field>

@@ -68,3 +68,14 @@ Open the site on each phone → "Add to Home Screen". Open it once online before
 - Next month's price starts from the average price you really paid; price trends use real prices.
 - **Reorder** the Asbeza list (Reorder → ▲▼). Usual items remember the order.
 - **Bills**: add your own (name, amount, "follows prices"), tap any bill to edit, remove built-in ones you don't have (with "Bring back"). New doc type `bill`.
+
+## v12
+- Bills & fixed costs: "Mark paid" chips replaced by a big tick box on the left of each bill (green ✓ + "Paid", or "Not paid yet"). Future months show the bill icon instead. Long names wrap instead of being cut.
+
+## v12.1
+- More reliable updates: the app always fetches the newest page from the server (not the phone's cache), deletes old saved copies, checks for updates whenever it's opened, and reloads itself once when a new version is installed.
+- Settings shows the **App version** so you can check which version the phone is running.
+
+## v12.2
+- Back to the **"Mark paid" button** design for bills (tick boxes removed), made to fit narrow phones: buttons, "Follows prices" and names no longer break onto two lines; slightly narrower amount box and tighter spacing under 380px wide.
+- Keeps the v12.1 update fix. Settings → App version shows v12.2.
