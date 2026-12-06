@@ -3,7 +3,7 @@ import { useData, uid, API } from './store';
 import { engine, f, nowYM, idx, shift, label, short, ord, daysIn, todayISO, sum, skind, TITHE } from './calc';
 import { ecToday, ecLabel } from './ethiopian';
 import { I, Logo, Badge, Card, Row, Ck, Empty, Field, Text, Money, Select, Seg, Toggle, DateTime, Sheet, Ring, BalanceChart, useToast } from './ui';
-import { Budget, IncomeSheet, GrocerySheet, LoanSheet, EqubSheet, GoalSheet, BuySheet, BillSheet, FI } from './budget';
+import { Budget, IncomeSheet, GrocerySheet, LoanSheet, EqubSheet, GoalSheet, BuySheet, BillSheet, OnceSheet, FI } from './budget';
 import { Spend, SpendSheet } from './spend';
 import { Insights } from './insights';
 
@@ -76,7 +76,7 @@ export default function App() {
   const paidExtra = sum(bks.filter(b => m.paid[b.key]), b => Math.max(0, b.plan - (act[b.key] || 0))); // ticked as paid but not logged
   const isMove = x => x.key.startsWith('loan:') || x.key.startsWith('equb:') || x.saving;
   const paidLE = sum(V.payables.filter(x => x.paid && isMove(x)), x => x.amt);
-  const received = inSoFar * (1 - TITHE) + V.eqFree;
+  const received = inSoFar * (1 - TITHE) + V.eqFree + V.covered; // + money from savings/extra income/other for one-time costs
   const outSoFar = actual + paidExtra + paidLE;
   const inHand = received - outSoFar;
   // Still promised this month: savings, unpaid loans/equb, and what's left in each budget that isn't paid yet
@@ -133,7 +133,7 @@ export default function App() {
       {isNow && <Card title="Money right now" action={<span className="muted">{new Date().toLocaleDateString('en', { month: 'short', day: 'numeric' })}</span>}>
         <div className="cash"><small>In hand</small><b className={inHand < 0 ? 'neg' : ''}>{f(inHand)}<em> ETB</em></b>
           <div className="cashl">
-            <span><span>Received this month (after 10%)</span><b>+{f(received)}</b></span>
+            <span><span>Received this month (after 10%){V.covered > 0 ? ' + for one-time costs' : ''}</span><b>+{f(received)}</b></span>
             <span><span>Spent, paid &amp; saved so far</span><b>−{f(outSoFar)}</b></span>
           </div>
           <div className="cashl promised">
@@ -213,6 +213,7 @@ export default function App() {
     {sheet?.kind === 'grocery' && <GrocerySheet {...ctx} g={sheet.item} />}
     {sheet?.kind === 'buy' && <BuySheet {...ctx} g={sheet.item} />}
     {sheet?.kind === 'bill' && <BillSheet {...ctx} b={sheet.item} />}
+    {sheet?.kind === 'once' && <OnceSheet {...ctx} o={sheet.item} />}
     {sheet?.kind === 'loan' && <LoanSheet {...ctx} l={sheet.item} />}
     {sheet?.kind === 'equb' && <EqubSheet {...ctx} q={sheet.item} />}
     {sheet?.kind === 'goal' && <GoalSheet {...ctx} {...sheet.item} />}
@@ -246,7 +247,7 @@ function SettingsSheet({ E, put, close, toast, me, logout }) {
     <div className="who"><i className="av">{me.name[0].toUpperCase()}</i><span><b>{me.name}</b><small>{me.role === 'Kal' ? 'Husband' : 'Wife'} · this phone</small></span><button className="lnk" onClick={logout}>Switch person</button></div>
     <Toggle ic="bell" on={remind} onChange={setRemind} title="End-of-day spending reminder" sub="A notification if you haven't logged anything that day. Turn on reminders in To-do on each phone." />
     {remind && <Field label="Remind at (Addis Ababa time)"><Select value={at} onChange={setAt} options={['18:00', '19:00', '20:00', '20:30', '21:00', '21:30', '22:00', '23:00']} icon="clock" /></Field>}
-    <Field label="App version" hint="If this doesn't show the latest version after an update, close the app fully and open it again."><div className="inp ro"><b>v12.2</b><span className="sfx">Mark paid buttons</span></div></Field>
+    <Field label="App version" hint="If this doesn't show the latest version after an update, close the app fully and open it again."><div className="inp ro"><b>v13</b><span className="sfx">One-time costs</span></div></Field>
     <Field label="Expected yearly inflation" hint="Used to grow market-priced costs in future months. Ethiopia's official rate was 14.9% in Sep 2026. Shared with both phones.">
       <Money plain value={infl} onChange={setInfl} suffix="% / yr" />
     </Field>

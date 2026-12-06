@@ -72,6 +72,12 @@ export const sOn = (s, ym) => ym >= (s.start || '0000-01') && (!s.end || ym <= s
 export const afterList = x => (Array.isArray(x?.after) ? x.after.filter(a => a.to && a.share > 0) : x?.after ? [{ to: x.after, share: 1 }] : []);
 export const fundList = s => (s.fund || []).filter(a => a.from && a.amt > 0);
 
+// ---------- one-time costs ----------
+// { name, amount, ym, note, sources: [{ type: 'saving'|'income'|'other', amt, from (saving id), label }] } — the rest comes from left over
+export const onceSrcs = o => (o.sources || []).filter(x => x.amt > 0 && (x.type !== 'saving' || x.from));
+export const onceCovered = o => Math.min(o.amount || 0, sum(onceSrcs(o), x => x.amt));
+export const onceFromLeft = o => Math.max(0, (o.amount || 0) - onceCovered(o));
+
 export function engine(docs) {
   const list = t => Object.entries(docs[t] || {}).map(([id, v]) => ({ id, ...v }));
   const settings = { inflation: 15, remind: true, remindAt: '21:00', ...(docs.setting?.main || {}) };
@@ -85,6 +91,9 @@ export function engine(docs) {
     ...list('bill').sort((a, b) => (a.ord ?? 0) - (b.ord ?? 0)).map(b => ({ key: 'bill:' + b.id, id: b.id, name: b.name, pricey: !!b.pricey, custom: true })),
   ];
   const isPricey = k => PRICEY.has(k) || !!bills.find(b => b.key === k)?.pricey;
+  const onces = list('once').sort((a, b) => (a.ym < b.ym ? -1 : a.ym > b.ym ? 1 : 0));
+  // money taken out of a saving in a month to pay one-time costs
+  const withdrawals = (sid, ym) => onces.filter(o => o.ym === ym).flatMap(o => onceSrcs(o).filter(x => x.type === 'saving' && x.from === sid).map(x => ({ once: o, amt: x.amt })));
   const salaries = list('salary'), loans = list('loan'), savings = list('saving'), cats = list('cat'), tpl = list('grocerytpl').sort((a, b) => (a.ord ?? 1e9) - (b.ord ?? 1e9)), equbs = list('equb');
 
   // ---------- spending log ----------
@@ -207,6 +216,8 @@ export function engine(docs) {
       return { ...s, kind: skind(s), on, status, base: amount, freed: fr, cuts, auto, amt: over ?? auto, over: over != null };
     });
     const cat = cats.filter(c => !(c.end && ym > c.end)).map(c => ({ ...c, ...catPlan(c, ym, m) })); // ended costs drop out
+    const oc = onces.filter(o => o.ym === ym && o.amount > 0);
+    const covered = sum(oc, onceCovered); // paid by savings, extra income or other money, not by this month's pay
     const groc = sum(m.groceries || [], gt); // items on the list
     const budget = m.fixed.Asbeza || 0, asb = budget || groc; // planned Asbeza = the budget (or the list if no budget yet)
     const bought = sum(m.groceries || [], g => gStatus(g).spent);
@@ -216,10 +227,11 @@ export function engine(docs) {
       ...eq.map(q => ['Equb: ' + q.name, q.pay]),
       ...sav.map(s => ['Savings: ' + s.name, s.amt]),
       ...cat.map(c => [c.name, c.amt, 'cat:' + c.id]),
+      ...oc.map(o => [o.name, o.amount, 'once:' + o.id]),
     ].filter(x => x[1] > 0);
     const spent = sum(rows, x => x[1]);
     const saved = sum(sav, s => s.amt);
-    const essentials = spent - saved;
+    const essentials = spent - saved - sum(oc, o => o.amount); // regular monthly costs (one-time costs don't count)
     const pricey = sum(bills.filter(b => b.pricey), b => m.fixed[b.key]) + asb;
     const k = idx(ym) - idx(now);
     const band = k > 0 ? pricey * VOL * Math.sqrt(k) + sum(cat.filter(c => c.kind === 'sometimes'), c => c.amt * 0.5) * Math.min(1, k / 3) : 0;
@@ -230,8 +242,9 @@ export function engine(docs) {
       ...eq.map(q => ({ key: 'equb:' + q.id, name: q.name, amt: q.pay })),
       ...cat.filter(c => c.kind !== 'sometimes' && c.amt > 0).map(c => ({ key: 'cat:' + c.id, name: c.name, amt: c.amt })),
       ...sav.filter(x => x.amt > 0).map(x => ({ key: 'sav:' + x.id, name: x.name, amt: x.amt, saving: true })),
+      ...oc.map(o => ({ key: 'once:' + o.id, name: o.name, amt: o.amount, once: true })),
     ].map(x => ({ ...x, paid: !!m.paid[x.key] }));
-    return (viewMemo[ym] = { ym, ...b, m, inc, total: inc.total, tithe, net, loans: activeLoans, payables, unpaid: sum(payables.filter(x => !x.paid), x => x.amt), eq, eqIn, eqFree, sav, cat, groc, budget, asb, bought, rows, spent, saved, essentials, left: net - spent + eqFree, band, ahead: k });
+    return (viewMemo[ym] = { ym, ...b, m, inc, total: inc.total, tithe, net, loans: activeLoans, payables, unpaid: sum(payables.filter(x => !x.paid), x => x.amt), eq, eqIn, eqFree, sav, cat, groc, budget, asb, bought, rows, spent, saved, essentials, oc, covered, left: net - spent + eqFree + covered, band, ahead: k });
   };
 
   // Asbeza budget status for a month: bought from the list, other asbeza logged in Spend, what's still on the list
@@ -249,10 +262,11 @@ export function engine(docs) {
       { key: 'Asbeza', label: 'Asbeza', plan: v.asb },
       ...bills.filter(b => (v.m.fixed[b.key] || 0) > 0 || b.key.startsWith('Transport')).map(b => ({ key: b.key, label: b.name, plan: v.m.fixed[b.key] || 0 })),
       ...v.cat.map(c => ({ key: 'cat:' + c.id, label: c.name, plan: c.amt, kind: c.kind })),
+      ...v.oc.map(o => ({ key: 'once:' + o.id, label: o.name, plan: o.amount, once: true })),
       { key: 'other', label: 'Other', plan: 0 },
     ];
   };
-  const bucketLabel = key => key === 'Groceries' ? 'Asbeza' : key.startsWith('bill:') ? (bills.find(b => b.key === key)?.name || 'Removed bill') : key === 'other' ? 'Other' : key.startsWith('cat:') ? (cats.find(c => 'cat:' + c.id === key)?.name || 'Removed category') : key;
+  const bucketLabel = key => key === 'Groceries' ? 'Asbeza' : key.startsWith('once:') ? (onces.find(o => 'once:' + o.id === key)?.name || 'One-time cost') : key.startsWith('bill:') ? (bills.find(b => b.key === key)?.name || 'Removed bill') : key === 'other' ? 'Other' : key.startsWith('cat:') ? (cats.find(c => 'cat:' + c.id === key)?.name || 'Removed category') : key;
 
   // "Sometimes" category pot: what you set aside since it started, minus what you spent from it
   const pot = (c, ym) => {
@@ -271,7 +285,8 @@ export function engine(docs) {
     if (ym < from) return (balMemo[key] = s.balance || 0);
     const prev = ym === from ? (s.balance || 0) : balance(s, shift(ym, -1));
     const v = view(ym), amt = v.sav.find(x => x.id === s.id)?.amt || 0, pots = sum(v.eqIn.filter(q => q.to === s.id), q => q.pot);
-    return (balMemo[key] = prev * (1 + (s.rate || 0) / 1200) + amt + pots);
+    const out = sum(withdrawals(s.id, ym), x => x.amt);
+    return (balMemo[key] = prev * (1 + (s.rate || 0) / 1200) + amt + pots - out);
   };
   const target = s => (skind(s) === 'emergency' ? Math.round((s.emergency || 3) * view(now).essentials / 1000) * 1000 : s.target || 0);
   const goalETA = s => {
@@ -300,6 +315,7 @@ export function engine(docs) {
       const sub = [...back, ...parts, rest > 0.001 && a * rest >= 1 ? `${f(a * rest)}/mo free` : null].filter(Boolean).join(' · ') + (e.pct?.() != null && parts.length ? ` (${(e.pct() * 100).toFixed(1)}% of pay)` : '');
       out.push({ ym, ic: e.what === 'loan' ? 'receipt' : e.what === 'equb' ? 'coins' : e.what === 'saving' ? 'bank' : 'target', text: `${e.name} ${e.verb}`, sub: (x && x.spend !== false ? `${f(balance(x, x.end))} ready to use · ` : '') + (sub || 'monthly money freed') });
     });
+    onces.forEach(o => { if (o.ym >= now && idx(o.ym) <= end) { const sn = id => savings.find(x => x.id === id)?.name || 'a saving'; const parts = onceSrcs(o).map(x => `${f(x.amt)} ${x.type === 'saving' ? 'from ' + sn(x.from) : x.type === 'income' ? 'from ' + (x.label || 'extra income') : 'from ' + (x.label || 'other money')}`); if (onceFromLeft(o) > 0) parts.push(`${f(onceFromLeft(o))} from left over`); out.push({ ym: o.ym, ic: 'heart', text: o.name, sub: `${f(o.amount)} ETB · ${parts.join(', ')}` }); } });
     equbs.forEach(q => { if (q.turn && q.turn >= now && idx(q.turn) <= end) { const sv = savings.find(x => x.id === q.to); out.push({ ym: q.turn, ic: 'coins', text: `Equb payout: ${q.name}`, sub: `${f(equbPot(q))} ETB${sv ? ' → ' + sv.name : ' to spend or save'}` }); } });
     savings.forEach(x => { if (x.start && x.start > now && idx(x.start) <= end) out.push({ ym: x.start, ic: 'bank', text: `${x.name} starts`, sub: `${f(atMonth(x, x.start).amount)} ETB/mo${fundList(x).length ? ' · cut from ' + fundList(x).map(t => sname(t.from)).join(', ') : ''}` }); });
     savings.forEach(s => { const e = goalETA(s); if (!s.end && e && e !== 'done' && idx(e) <= end) out.push({ ym: e, ic: 'target', text: `${s.name} goal reached`, sub: `${f(target(s))} ETB` }); });
@@ -327,5 +343,5 @@ export function engine(docs) {
     };
   };
 
-  return { list, settings, r, now, view, base, balance, target, goalETA, forecast, events, year, itemRate, priceAt, lastPrice, tpl, loans, savings, salaries, cats, equbs, spends, spendByMonth, actual, buckets, bucketLabel, pot, realAvg, loggedMonths, loanEnd, share, keys, ecLabel, netOf, bills, asbeza, hidden };
+  return { list, settings, r, now, view, base, balance, target, goalETA, forecast, events, year, itemRate, priceAt, lastPrice, tpl, loans, savings, salaries, cats, equbs, spends, spendByMonth, actual, buckets, bucketLabel, pot, realAvg, loggedMonths, loanEnd, share, keys, ecLabel, netOf, bills, asbeza, hidden, onces, withdrawals };
 }

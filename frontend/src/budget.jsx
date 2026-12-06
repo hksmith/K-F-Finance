@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { uid } from './store';
-import { FIXED, BILLS, UNITS, PRICEY, gt, gStatus, buysOf, buyAmt, todayISO, p2, skind, sOn, afterList, fundList, f, idx, shift, label, short, ord, daysIn, atMonth, sum, payDates, payText, loanPlan, loanTotal, paidBy, equbMonthly, equbMonths, equbEnd, equbPot, equbOn } from './calc';
+import { FIXED, BILLS, UNITS, PRICEY, onceSrcs, onceFromLeft, onceCovered, gt, gStatus, buysOf, buyAmt, todayISO, p2, skind, sOn, afterList, fundList, f, idx, shift, label, short, ord, daysIn, atMonth, sum, payDates, payText, loanPlan, loanTotal, paidBy, equbMonthly, equbMonths, equbEnd, equbPot, equbOn } from './calc';
 import { ecLabel, toEc, EC_MONTHS } from './ethiopian';
 import { I, Badge, Card, Row, Ck, Empty, Field, Text, Money, Amount, Select, Seg, Chips, Toggle, DayGrid, MonthPick, Sheet } from './ui';
 
@@ -94,6 +94,14 @@ function Costs(c) {
       <button className="wide ghost" onClick={() => open('bill', null)}><I n="plus" s={18} />Add a bill</button>
       {hiddenBills.length > 0 && <small className="foot">Removed: {hiddenBills.join(', ')}. <button className="lnk in" onClick={() => put('setting', 'main', { ...E.settings, hiddenBills: [] })}>Bring back</button></small>}
     </Card>
+    <Card title="One-time costs" action={<button className="lnk" onClick={() => open('once', null)}><I n="plus" s={16} />Add</button>}>
+      {V.oc.map(o => { const sv = id => E.savings.find(x => x.id === id)?.name || 'a saving';
+        const parts = [...onceSrcs(o).map(x => `${f(x.amt)} ${x.type === 'saving' ? 'from ' + sv(x.from) : 'from ' + (x.label || (x.type === 'income' ? 'extra income' : 'other money'))}`), ...(onceFromLeft(o) > 0 ? [`${f(onceFromLeft(o))} from left over`] : [])];
+        return <Row key={o.id} ic="heart" tone={m.paid['once:' + o.id] ? 'g' : ''} onClick={() => open('once', o)} right={<b>{f(o.amount)}</b>}>
+          <span className="tx">{o.name}<small className="wrap">{parts.join(' · ')}</small><span className="chips2"><PaidChip k={'once:' + o.id} m={m} ym={ym} setM={setM} E={E} /></span></span></Row>; })}
+      {!V.oc.length && <Empty ic="heart">Birthday, wedding gift, a repair… A cost that happens once. You choose where the money comes from.</Empty>}
+      {(() => { const next = E.onces.filter(o => o.ym > ym).slice(0, 3); return next.length > 0 && <small className="foot">Coming up: {next.map(o => `${o.name} (${short(o.ym)}, ${f(o.amount)})`).join(' · ')}</small>; })()}
+    </Card>
     <Card title="Loans" action={paidHead(V, k => k.startsWith('loan:'), ym, E)}>
       {E.loans.filter(l => idx(ym) < E.loanEnd(l)).map(l => {
         const k = idx(ym) - idx(l.start) + 1, on = k >= 1 && k <= l.months, fin = k > l.months, tot = loanTotal(l), mp = loanPlan(l)[k - 1] || 0, to = E.savings.find(s => s.id === l.after);
@@ -114,7 +122,7 @@ function SavingRow({ E, s, ym, open, m, setM }) {
   return <div>
     <Row ic={s.kind === 'short' ? 'calendar' : 'bank'} tone={s.on ? 'g' : 'mute'} onClick={() => open('goal', { t: 'saving', id: s.id })} right={<span className="r"><b className={s.on ? '' : 'muted'}>{s.on ? f(s.amt) : '–'}</b>{s.on && <small>/month</small>}</span>}>
       <span className={'tx' + (s.status === 'done' ? ' done2' : '')}>{s.name}<small>{st || `${f(bal)} ETB by end of ${short(ym)}${s.end ? ` · until ${short(s.end)}` : ''}${s.rate ? ` · ${s.rate}%/yr` : ''}${s.over ? ' · changed this month' : ''}`}</small>
-        <span className="chips2">{s.on && s.amt > 0 && <PaidChip k={'sav:' + s.id} m={m} ym={ym} setM={setM} E={E} word="saved" />}{s.freed.map((x, i) => <em key={i} className="chip ok"><I n="plus" s={12} />{f(x.amt)} from {x.src.name}</em>)}
+        <span className="chips2">{s.on && s.amt > 0 && <PaidChip k={'sav:' + s.id} m={m} ym={ym} setM={setM} E={E} word="saved" />}{E.withdrawals(s.id, ym).map((x, i) => <em key={'w' + i} className="chip warn"><I n="minus" s={12} />{f(x.amt)} for {x.once.name}</em>)}{s.freed.map((x, i) => <em key={i} className="chip ok"><I n="plus" s={12} />{f(x.amt)} from {x.src.name}</em>)}
           {s.cuts.map((x, i) => <em key={'c' + i} className="chip warn"><I n="minus" s={12} />{f(x.amt)} lent to {x.by.name}</em>)}
           {s.on && fundList(s).map((x, i) => <em key={'f' + i} className="chip"><I n="arrow" s={12} />{f(x.amt)} from {E.savings.find(v => v.id === x.from)?.name}</em>)}</span></span></Row>
     {tgt > 0 && s.status !== 'done' && <div className="goal"><div className="bar"><i className="g" style={{ width: Math.min(100, tgt ? bal / tgt * 100 : 0) + '%' }} /></div><small>{(tgt ? bal / tgt * 100 : 0).toFixed(0)}% of {f(tgt)} · {eta === 'done' ? 'reached' : eta ? `reached ~${label(eta)}` : s.end ? `short by ${f(tgt - E.balance(s, s.end))} at the end` : 'not reached in 20 years at this rate'}</small></div>}
@@ -131,7 +139,7 @@ function Saving({ E, V, m, ym, setM, open }) {
         <div className="emgtop"><span><small>Covers</small><b>{(bal / Math.max(1, ess)).toFixed(1)} <em>of {emg.emergency || 3} months</em></b></span><span className="r"><small>{emg.on ? 'Saving' : 'Paused'}</small><b>{f(emg.amt)}<em>/mo</em></b></span></div>
         <div className="bar"><i className="g" style={{ width: Math.min(100, bal / Math.max(1, tgt) * 100) + '%' }} /></div>
         <small>{f(bal)} of {f(tgt)} ETB · {eta === 'done' ? 'target reached' : eta ? `reached ~${label(eta)}` : 'raise the monthly amount to reach it'}. Target = {emg.emergency || 3} months × {f(ess)} ETB of your monthly costs.</small>
-        <span className="chips2" onClick={e => e.stopPropagation()}>{emg.on && emg.amt > 0 && <PaidChip k={'sav:' + emg.id} m={m} ym={ym} setM={setM} E={E} word="saved" />}{emg.freed.map((x, i) => <em key={i} className="chip ok"><I n="plus" s={12} />{f(x.amt)} from {x.src.name}</em>)}{emg.cuts.map((x, i) => <em key={'c' + i} className="chip warn"><I n="minus" s={12} />{f(x.amt)} lent to {x.by.name}</em>)}</span>
+        <span className="chips2" onClick={e => e.stopPropagation()}>{emg.on && emg.amt > 0 && <PaidChip k={'sav:' + emg.id} m={m} ym={ym} setM={setM} E={E} word="saved" />}{E.withdrawals(emg.id, ym).map((x, i) => <em key={'w' + i} className="chip warn"><I n="minus" s={12} />{f(x.amt)} for {x.once.name}</em>)}{emg.freed.map((x, i) => <em key={i} className="chip ok"><I n="plus" s={12} />{f(x.amt)} from {x.src.name}</em>)}{emg.cuts.map((x, i) => <em key={'c' + i} className="chip warn"><I n="minus" s={12} />{f(x.amt)} lent to {x.by.name}</em>)}</span>
       </div>; })() : <div className="setupemg"><Badge n="shield" tone="g" /><span><b>Money for surprises</b><small>Job loss, hospital, urgent repairs. Most people aim for 3-6 months of costs: for you that's {f(Math.round(ess * 3 / 1000) * 1000)}–{f(Math.round(ess * 6 / 1000) * 1000)} ETB.</small></span>
         <button onClick={() => open('goal', { t: 'saving', kind: 'emergency' })}>Set up</button></div>}
     </Card>
@@ -269,6 +277,57 @@ export function BillSheet({ E, m, setM, put, del, close, toast, b }) {
     {(!b || b.custom) ? <Field label="Name"><Text value={name} onChange={setName} placeholder="e.g. Maid, DSTV, School fees, Gym" icon="receipt" autoFocus={!b} /></Field> : <div className="calc">This is a built-in bill. You can change the amount, or remove it if you don't have it.</div>}
     <Field label="Amount this month" hint="Next months start from this amount."><Money value={amt} onChange={setAmt} /></Field>
     {(!b || b.custom) && <Toggle ic="trend" on={pricey} onChange={setPricey} title="Follows prices" sub="Goes up with inflation in future months (like electricity or transport). Leave off for fixed amounts like rent." />}
+  </Sheet>;
+}
+
+// One-time cost: when it happens, how much, and where the money comes from (left over, savings, extra income, other)
+export function OnceSheet({ E, ym, put, del, close, toast, o }) {
+  const [name, setName] = useState(o?.name || '');
+  const [amount, setAmount] = useState(o?.amount ?? null);
+  const [when, setWhen] = useState(o?.ym || ym);
+  const [note, setNote] = useState(o?.note || '');
+  const [src, setSrc] = useState(() => (o?.sources || []).map(x => ({ ...x })));
+  const set = (i, p) => setSrc(src.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const add = t => setSrc([...src, { type: t, amt: null, ...(t === 'saving' ? { from: E.savings[0]?.id } : { label: '' }) }]);
+  const other = sum(src, x => x.amt || 0), fromLeft = Math.max(0, (amount || 0) - other), over = other - (amount || 0);
+  // free money in that month, without this cost
+  const v = E.view(when), mine = o && o.ym === when ? onceFromLeft(o) : 0, free = Math.round(v.left + mine);
+  const balBefore = id => { const s0 = E.savings.find(x => x.id === id); if (!s0) return 0; const prevOut = o && o.ym === when ? sum(onceSrcs(o).filter(x => x.type === 'saving' && x.from === id), x => x.amt) : 0; return Math.round(E.balance(s0, when) + prevOut); };
+  const opts = E.savings.map(x => ({ v: x.id, l: x.name, sub: `${f(balBefore(x.id))} ETB by end of ${short(when)}`, ic: 'bank' }));
+  const ok = name.trim() && amount > 0 && over <= 0;
+  const save = () => {
+    const sources = src.filter(x => x.amt > 0 && (x.type !== 'saving' || x.from)).map(x => ({ type: x.type, amt: x.amt, ...(x.type === 'saving' ? { from: x.from } : { label: (x.label || '').trim() }) }));
+    put('once', o?.id || uid(), { name: name.trim(), amount, ym: when, note: note.trim(), sources });
+    toast(`${name.trim()} planned for ${label(when)}`); close();
+  };
+  return <Sheet open title={o ? 'Edit one-time cost' : 'One-time cost'} onClose={close} foot={<Foot onDel={o ? () => { del('once', o.id); close(); } : null} save={save} ok={ok} />}>
+    <Field label="What is it?"><Text value={name} onChange={setName} placeholder="e.g. Birthday party, Wedding gift" icon="heart" autoFocus={!o} /></Field>
+    <div className="two">
+      <Field label="How much?"><Money value={amount} onChange={setAmount} /></Field>
+      <Field label="When"><MonthPick value={when} onChange={setWhen} /></Field>
+    </div>
+    <div className="qhd"><I n="wallet" s={18} /><b>Where does the money come from?</b></div>
+    <div className="split">
+      <div className={'fundleft ' + (fromLeft > free ? 'bad' : '')}><I n="wallet" s={18} /><span>From left over<small>{label(when).split(' ')[0]} has {f(Math.max(0, free))} ETB free{fromLeft > free ? `, ${f(fromLeft - Math.max(0, free))} short` : ''}</small></span><b>{f(fromLeft)}</b></div>
+      {src.map((x, i) => <div className="srcr" key={i}>
+        <span className="srct"><I n={x.type === 'saving' ? 'bank' : x.type === 'income' ? 'plus' : 'coins'} s={14} />{x.type === 'saving' ? 'From a saving' : x.type === 'income' ? 'Extra income' : 'Other money'}</span>
+        <div className="splitr">
+          {x.type === 'saving' ? <Select value={x.from} options={opts} onChange={id => set(i, { from: id })} placeholder="Choose a saving" />
+            : <Text value={x.label || ''} onChange={t => set(i, { label: t })} placeholder={x.type === 'income' ? 'e.g. Gift, Bonus' : 'e.g. Cash at home, Borrowed'} />}
+          <Money value={x.amt} onChange={a => set(i, { amt: a })} />
+          <button type="button" className="ic" aria-label="Remove" onClick={() => setSrc(src.filter((_, j) => j !== i))}><I n="x" s={16} /></button>
+        </div>
+        {x.type === 'saving' && x.amt > balBefore(x.from) && <small className="err">That saving will only have {f(balBefore(x.from))} ETB by then.</small>}
+      </div>)}
+      <div className="srcadd">
+        {E.savings.length > 0 && <button type="button" className="ghost" onClick={() => add('saving')}><I n="bank" s={16} />From a saving</button>}
+        <button type="button" className="ghost" onClick={() => add('income')}><I n="plus" s={16} />Extra income</button>
+        <button type="button" className="ghost" onClick={() => add('other')}><I n="coins" s={16} />Other</button>
+      </div>
+      {over > 0 && <small className="err">The sources add up to {f(over)} ETB more than the cost.</small>}
+      <small className="foot">Whatever you don't cover with a saving, extra income or other money comes from that month's left over. Money taken from a saving is removed from its balance in {label(when)}.</small>
+    </div>
+    <Field label="Note (optional)"><Text value={note} onChange={setNote} placeholder="e.g. Cake, decoration, gift" icon="note" /></Field>
   </Sheet>;
 }
 

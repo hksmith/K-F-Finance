@@ -311,3 +311,12 @@ nav .fab.on{box-shadow:0 0 0 6px #0c1826,0 0 0 9px #3d9bff55,0 8px 24px #3d9bffa
 .tx small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .it .amt{gap:4px}.it .amt input{width:72px}
 @media (max-width:380px){.app{padding-left:12px;padding-right:12px}section{padding:16px 14px}.it{gap:10px}.bd{width:36px;height:36px;border-radius:12px}.it .amt input{width:64px;font-size:15px}.amt span{font-size:10px}}
+/* one-time costs */
+.srcr{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:14px;background:#ffffff06;border:1px solid var(--line)}
+.srct{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--t2)}
+.srcr .splitr{grid-template-columns:1fr 110px 36px}
+.srcadd{display:flex;flex-wrap:wrap;gap:6px}.srcadd button{height:40px;padding:0 12px;font-size:13px;border-radius:12px;flex:1 1 auto}
+.split small.err{color:var(--bad)}
+.tx small.wrap{white-space:normal;overflow:visible}
+.srcr .splitr{grid-template-columns:minmax(0,1fr) 100px 36px}.srcr .splitr>*{min-width:0}
+.srcr .splitr .inp{padding:0 10px}.srcr .sfx{font-size:11px}
