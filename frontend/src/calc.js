@@ -74,8 +74,10 @@ export const fundList = s => (s.fund || []).filter(a => a.from && a.amt > 0);
 
 // ---------- one-time costs ----------
 // { name, amount, ym, note, sources: [{ type: 'saving'|'income'|'other', amt, from (saving id), label }] } — the rest comes from left over
-export const onceSrcs = o => (o.sources || []).filter(x => x.amt > 0 && (x.type !== 'saving' || x.from));
-export const onceCovered = o => Math.min(o.amount || 0, sum(onceSrcs(o), x => x.amt));
+// type 'inc' = paid from an "other income" you already entered for that month: that money is already in the month's
+// income, so it's part of left over (not extra money). 'income' = gift/extra money that isn't entered in Income.
+export const onceSrcs = o => (o.sources || []).filter(x => x.amt > 0 && (x.type !== 'saving' || x.from) && (x.type !== 'inc' || x.incId));
+export const onceCovered = o => Math.min(o.amount || 0, sum(onceSrcs(o).filter(x => x.type !== 'inc'), x => x.amt));
 export const onceFromLeft = o => Math.max(0, (o.amount || 0) - onceCovered(o));
 
 export function engine(docs) {
@@ -315,7 +317,7 @@ export function engine(docs) {
       const sub = [...back, ...parts, rest > 0.001 && a * rest >= 1 ? `${f(a * rest)}/mo free` : null].filter(Boolean).join(' · ') + (e.pct?.() != null && parts.length ? ` (${(e.pct() * 100).toFixed(1)}% of pay)` : '');
       out.push({ ym, ic: e.what === 'loan' ? 'receipt' : e.what === 'equb' ? 'coins' : e.what === 'saving' ? 'bank' : 'target', text: `${e.name} ${e.verb}`, sub: (x && x.spend !== false ? `${f(balance(x, x.end))} ready to use · ` : '') + (sub || 'monthly money freed') });
     });
-    onces.forEach(o => { if (o.ym >= now && idx(o.ym) <= end) { const sn = id => savings.find(x => x.id === id)?.name || 'a saving'; const parts = onceSrcs(o).map(x => `${f(x.amt)} ${x.type === 'saving' ? 'from ' + sn(x.from) : x.type === 'income' ? 'from ' + (x.label || 'extra income') : 'from ' + (x.label || 'other money')}`); if (onceFromLeft(o) > 0) parts.push(`${f(onceFromLeft(o))} from left over`); out.push({ ym: o.ym, ic: 'heart', text: o.name, sub: `${f(o.amount)} ETB · ${parts.join(', ')}` }); } });
+    onces.forEach(o => { if (o.ym >= now && idx(o.ym) <= end) { const sn = id => savings.find(x => x.id === id)?.name || 'a saving'; const parts = onceSrcs(o).map(x => `${f(x.amt)} ${x.type === 'saving' ? 'from ' + sn(x.from) : x.type === 'inc' ? 'from ' + (x.label || 'this month\'s income') : x.type === 'income' ? 'from ' + (x.label || 'extra income') : 'from ' + (x.label || 'other money')}`); const rest = Math.max(0, o.amount - sum(onceSrcs(o), x => x.amt)); if (rest > 0) parts.push(`${f(rest)} from left over`); out.push({ ym: o.ym, ic: 'heart', text: o.name, sub: `${f(o.amount)} ETB · ${parts.join(', ')}` }); } });
     equbs.forEach(q => { if (q.turn && q.turn >= now && idx(q.turn) <= end) { const sv = savings.find(x => x.id === q.to); out.push({ ym: q.turn, ic: 'coins', text: `Equb payout: ${q.name}`, sub: `${f(equbPot(q))} ETB${sv ? ' → ' + sv.name : ' to spend or save'}` }); } });
     savings.forEach(x => { if (x.start && x.start > now && idx(x.start) <= end) out.push({ ym: x.start, ic: 'bank', text: `${x.name} starts`, sub: `${f(atMonth(x, x.start).amount)} ETB/mo${fundList(x).length ? ' · cut from ' + fundList(x).map(t => sname(t.from)).join(', ') : ''}` }); });
     savings.forEach(s => { const e = goalETA(s); if (!s.end && e && e !== 'done' && idx(e) <= end) out.push({ ym: e, ic: 'target', text: `${s.name} goal reached`, sub: `${f(target(s))} ETB` }); });

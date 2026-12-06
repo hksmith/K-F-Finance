@@ -83,3 +83,6 @@ Open the site on each phone → "Add to Home Screen". Open it once online before
 ## v13
 - **One-time costs** (Budget → Costs): name, amount, month, and **where the money comes from** — left over (automatic remainder, warns if the month doesn't have enough), a saving (taken from its balance that month; warns if the saving won't have enough), extra income (gift, bonus) or other money (cash at home, borrowed). Mix any of them.
 - Shows in that month's plan, can be marked paid and logged in Spend, appears in the forecast's "What changes", and the saving shows "−X for …". One-time costs don't raise the emergency-fund target. New doc type `once`.
+
+## v13.1
+- One-time costs can be paid **from this month's income**: pick an "Other income this month" entry (bonus, side job…). Shows how much of it is still free after the 10% and other one-time costs; the Income row shows "5,000 for Birthday". "Extra income" renamed **Gift / extra money** (money not entered in Income).
