@@ -99,3 +99,6 @@ Open the site on each phone → "Add to Home Screen". Open it once online before
 
 ## v15.1
 - Fixes the v15 build error (extra `};` in `frontend/src/calc.js`).
+
+## v16
+- **Mark paid** (bills) and **Mark all used** (every-month categories) now open a small screen: **Paid in full (X)** in one tap, or type a different amount. The chip shows "✓ Paid 900" or "✓ Paid 300 of 350"; tap it to change or choose "Not paid".

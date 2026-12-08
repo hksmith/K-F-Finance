@@ -218,15 +218,15 @@ function Fund({ E, value, onChange, exclude, monthly, free }) {
 // "Mark paid" chip for monthly costs (like "Mark received" on salaries). Only for this month and earlier.
 export const PaidChip = ({ k, m, ym, setM, E, word = 'paid', plan, open, name }) => {
   if (ym > E.now) return null;
-  const on = !!m.paid[k], amt = m.paidAmt?.[k];
+  const on = !!m.paid[k], amt = on ? m.paidAmt?.[k] ?? plan : null;
   const click = e => {
     e.stopPropagation();
-    if (on && plan != null && open) return open('paid', { k, plan, name, word }); // already paid: change the amount or unmark
-    if (on) { const { [k]: _, ...pa } = m.paidAmt || {}; setM({ paid: { ...m.paid, [k]: false }, paidAmt: pa }); }
-    else setM({ paid: { ...m.paid, [k]: true } });
+    if (plan != null && open) return open('paid', { k, plan, name, word }); // ask how much (full or part)
+    setM({ paid: { ...m.paid, [k]: !on } });
   };
   const W = word[0].toUpperCase() + word.slice(1);
-  return <em className={'chip ' + (on ? 'ok' : '')} role="button" onClick={click}>{on ? <><I n="check" s={12} />{W}{amt != null && amt !== plan ? ` ${f(amt)}` : ''}</> : 'Mark ' + word}</em>;
+  // with an amount: "✓ Paid 900" or "✓ Paid 850 of 900"
+  return <em className={'chip ' + (on ? 'ok' : '')} role="button" onClick={click}>{on ? <><I n="check" s={12} />{W}{plan != null ? ` ${f(amt)}${amt !== plan ? ` of ${f(plan)}` : ''}` : ''}</> : 'Mark ' + word}</em>;
 };
 const paidHead = (V, keys, ym, E) => { const xs = V.payables.filter(x => keys(x.key)); if (!xs.length || ym > E.now) return null; const n = xs.filter(x => x.paid).length, due = sum(xs.filter(x => !x.paid), x => x.amt); return <span className={'muted' + (n === xs.length ? ' g' : '')}>{n === xs.length ? 'All paid' : `${n}/${xs.length} paid · ${f(due)} to pay`}</span>; };
 
@@ -366,14 +366,19 @@ export function OnceSheet({ E, ym, put, del, close, toast, o }) {
 }
 
 // Change how much was paid (bills) or used (every-month categories)
-export function PaidSheet({ m, setM, close, toast, k, plan, name, word }) {
-  const [amt, setAmt] = useState(m.paidAmt?.[k] ?? plan);
-  const isCat = k.startsWith('cat:');
-  const save = () => { const pa = { ...(m.paidAmt || {}) }; if (amt === plan) delete pa[k]; else pa[k] = amt || 0; setM({ paid: { ...m.paid, [k]: true }, paidAmt: pa }); toast('Saved'); close(); };
-  const unmark = () => { const { [k]: _, ...pa } = m.paidAmt || {}; setM({ paid: { ...m.paid, [k]: false }, paidAmt: pa }); close(); };
-  return <Sheet open title={name} onClose={close} foot={<><button className="alt" onClick={unmark}>{isCat ? 'Not used' : 'Not paid'}</button><button onClick={save}>Save</button></>}>
-    <Field label={isCat ? 'How much did we use?' : 'How much did we pay?'} hint={`Planned ${f(plan)} ETB.`}><Money value={amt} onChange={setAmt} autoFocus /></Field>
-    {amt != null && amt !== plan && <div className={'calc ' + (amt < plan ? 'ok' : '')}>{amt < plan ? `${f(plan - amt)} ETB less than planned${isCat ? ' — it moves to next month.' : ' — it stays free this month.'}` : `${f(amt - plan)} ETB more than planned.`}</div>}
+export function PaidSheet({ m, setM, close, toast, k, plan, name }) {
+  const isCat = k.startsWith('cat:'), was = !!m.paid[k];
+  const [amt, setAmt] = useState(was ? m.paidAmt?.[k] ?? plan : null);
+  const set = a => { const pa = { ...(m.paidAmt || {}) }; if (a === plan) delete pa[k]; else pa[k] = a || 0; setM({ paid: { ...m.paid, [k]: true }, paidAmt: pa }); };
+  const full = () => { set(plan); toast(`${name}: ${isCat ? 'used' : 'paid'} in full`); close(); };
+  const save = () => { set(amt); toast(`${name}: ${isCat ? 'used' : 'paid'} ${f(amt)}`); close(); };
+  const unmark = () => { const { [k]: _, ...pa } = m.paidAmt || {}; setM({ paid: { ...m.paid, [k]: false }, paidAmt: pa }); toast(`${name}: not ${isCat ? 'used' : 'paid'}`); close(); };
+  return <Sheet open title={name} onClose={close} foot={<>{was && <button className="alt" onClick={unmark}>{isCat ? 'Not used' : 'Not paid'}</button>}<button disabled={!(amt > 0)} onClick={save}>Save {amt > 0 ? f(amt) : ''}</button></>}>
+    <div className="calc">Planned this month: <b>{f(plan)} ETB</b>{was ? ` · marked ${isCat ? 'used' : 'paid'}: ${f(m.paidAmt?.[k] ?? plan)}` : ''}</div>
+    <button type="button" className={'wide fullbtn' + (was && (m.paidAmt?.[k] ?? plan) === plan ? ' on' : '')} onClick={full}><I n="check" s={18} />{isCat ? `Used it all (${f(plan)})` : `Paid in full (${f(plan)})`}</button>
+    <div className="orl"><span>or</span></div>
+    <Field label={isCat ? 'We used a different amount' : 'We paid a different amount'}><Money value={amt} onChange={setAmt} placeholder={f(plan)} /></Field>
+    {amt > 0 && amt !== plan && <div className={'calc ' + (amt < plan ? 'ok' : '')}>{amt < plan ? `${f(plan - amt)} ETB less than planned${isCat ? ' — it moves to next month.' : ' — it stays free this month.'}` : `${f(amt - plan)} ETB more than planned.`}</div>}
   </Sheet>;
 }
 
