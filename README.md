@@ -86,3 +86,13 @@ Open the site on each phone → "Add to Home Screen". Open it once online before
 
 ## v13.1
 - One-time costs can be paid **from this month's income**: pick an "Other income this month" entry (bonus, side job…). Shows how much of it is still free after the 10% and other one-time costs; the Income row shows "5,000 for Birthday". "Extra income" renamed **Gift / extra money** (money not entered in Income).
+
+## v14
+- **Bills: how much was paid.** "Mark paid" still marks the planned amount in one tap; tap "✓ Paid" to change the amount (e.g. 850 of 900) or unmark. Paying less leaves the difference free that month.
+- **Savings: "Use money"** takes money out of a saving (amount + what for). The balance drops and the rest carries to next month. Emergency fund has "Use in an emergency".
+- **Categories: used & left.** "Add what we used" logs spending in that category; "Mark all used" (every-month) with editable amount. Shows "Used X of Y · Z left → moves to next month" and next month starts with "+Z from last month". Every-month categories start rolling over from the first month you record a use.
+- Equb payout shown as a clean green line instead of a squeezed pill; long sub-lines wrap.
+
+## v15
+- Asbeza **birr items** can be paid in parts: "Paid 200 of 600 · 400 left" with the half tick, like kg items. "Pay the rest" / "Add X ETB".
+- **"That's all, we don't need the rest"** finishes an item that was bought for less than planned (birr or kg); the rest no longer counts as "still to buy". "Put the rest back on the list" undoes it.

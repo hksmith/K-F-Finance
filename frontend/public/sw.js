@@ -1,4 +1,4 @@
-const C = 'kf-v13.1';
+const C = 'kf-v15';
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(['/', '/index.html']))); });
 // Remove caches from older versions so an old copy of the app can never be shown again
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => clients.claim())));

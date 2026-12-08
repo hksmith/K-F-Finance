@@ -18,9 +18,16 @@ export const gt = g => (g.unit === 'birr' ? g.price : (g.qty || 1) * g.price);
 export const buysOf = g => g.buys || (g.checked ? [{ id: 'legacy', qty: g.unit === 'birr' ? 1 : g.qty || 1, price: g.price, sid: g.sid }] : []);
 export const buyAmt = (b, g) => (g.unit === 'birr' ? b.price : b.qty * b.price);
 export const gStatus = g => {
-  const bs = buysOf(g), birr = g.unit === 'birr', want = birr ? 1 : g.qty || 1;
-  const got = birr ? (bs.length ? 1 : 0) : sum(bs, b => b.qty), rest = Math.max(0, Math.round((want - got) * 1000) / 1000);
-  return { bs, got, want, rest, done: rest <= 0, part: !!bs.length && rest > 0, spent: sum(bs, b => buyAmt(b, g)), unlogged: sum(bs.filter(b => !b.sid), b => buyAmt(b, g)), restCost: birr ? (bs.length ? 0 : g.price) : rest * g.price };
+  // birr items: "how much" is money (paid 200 of 600). Other items: quantity (3 of 4 kg).
+  // g.closed = "that's all, we don't need the rest" → finished even if less than planned.
+  const bs = buysOf(g), birr = g.unit === 'birr';
+  const want = birr ? g.price || 0 : g.qty || 1;
+  const got = birr ? sum(bs, b => b.price) : sum(bs, b => b.qty);
+  const left = Math.max(0, Math.round((want - got) * 1000) / 1000);
+  const closed = !!g.closed && bs.length > 0, rest = closed ? 0 : left;
+  return { bs, birr, got, want, rest, closed, under: closed ? left : 0, done: bs.length > 0 && rest <= 0, part: bs.length > 0 && rest > 0,
+    spent: sum(bs, b => buyAmt(b, g)), unlogged: sum(bs.filter(b => !b.sid), b => buyAmt(b, g)), restCost: bs.length ? (birr ? rest : rest * g.price) : gt(g) };
+};
 };
 export const f = n => Math.round(n || 0).toLocaleString();
 export const p2 = n => String(n).padStart(2, '0');
@@ -154,7 +161,7 @@ export function engine(docs) {
       // next month starts from the average price you really paid (if you bought it), grown by its trend for future months
       const bs = (x.buys || []).filter(b => b.qty > 0 && b.price > 0), q = sum(bs, b => b.qty);
       const base0 = x.unit !== 'birr' && q > 0 ? Math.round(sum(bs, b => b.qty * b.price) / q * 100) / 100 : x.price;
-      return { ...x, checked: false, sid: undefined, buys: undefined, price: grow && x.unit !== 'birr' ? Math.round(base0 * Math.pow(1 + itemRate(x.name), grow) * 100) / 100 : base0 };
+      return { ...x, checked: false, sid: undefined, buys: undefined, closed: undefined, price: grow && x.unit !== 'birr' ? Math.round(base0 * Math.pow(1 + itemRate(x.name), grow) * 100) / 100 : base0 };
     });
     const incomes = (prev.incomes || []).filter(i => !i.once); // one-off incomes stay in their month
     return (baseMemo[ym] = { m: norm({ incomes, fixed, groceries }), stored: false, from, grow });
@@ -245,7 +252,7 @@ export function engine(docs) {
       ...cat.filter(c => c.kind !== 'sometimes' && c.amt > 0).map(c => ({ key: 'cat:' + c.id, name: c.name, amt: c.amt })),
       ...sav.filter(x => x.amt > 0).map(x => ({ key: 'sav:' + x.id, name: x.name, amt: x.amt, saving: true })),
       ...oc.map(o => ({ key: 'once:' + o.id, name: o.name, amt: o.amount, once: true })),
-    ].map(x => ({ ...x, paid: !!m.paid[x.key] }));
+    ].map(x => ({ ...x, paid: !!m.paid[x.key], paidAmt: m.paid[x.key] ? (m.paidAmt?.[x.key] ?? x.amt) : 0 }));
     return (viewMemo[ym] = { ym, ...b, m, inc, total: inc.total, tithe, net, loans: activeLoans, payables, unpaid: sum(payables.filter(x => !x.paid), x => x.amt), eq, eqIn, eqFree, sav, cat, groc, budget, asb, bought, rows, spent, saved, essentials, oc, covered, left: net - spent + eqFree + covered, band, ahead: k });
   };
 
@@ -270,12 +277,25 @@ export function engine(docs) {
   };
   const bucketLabel = key => key === 'Groceries' ? 'Asbeza' : key.startsWith('once:') ? (onces.find(o => 'once:' + o.id === key)?.name || 'One-time cost') : key.startsWith('bill:') ? (bills.find(b => b.key === key)?.name || 'Removed bill') : key === 'other' ? 'Other' : key.startsWith('cat:') ? (cats.find(c => 'cat:' + c.id === key)?.name || 'Removed category') : key;
 
-  // "Sometimes" category pot: what you set aside since it started, minus what you spent from it
-  const pot = (c, ym) => {
-    const from = c.since || now; if (ym < from) return 0;
-    let t = 0; for (let i = idx(from); i <= idx(ym); i++) { const y = fromIdx(i); t += (view(y).cat.find(x => x.id === c.id)?.amt || 0) - (actual(y)['cat:' + c.id] || 0); }
-    return t;
+  // How much of a category was used in a month: what you logged in Spend, or the amount you marked as used/paid
+  const catUsed = (c, y) => { const v = view(y), a = actual(y)['cat:' + c.id] || 0; return v.m.paid['cat:' + c.id] ? Math.max(a, v.m.paidAmt?.['cat:' + c.id] ?? (v.cat.find(x => x.id === c.id)?.amt || 0)) : a; };
+  // Leftovers roll into the next month. "Sometimes" categories roll from the start; every-month ones from the first month you track them.
+  const potStart = c => {
+    const from = c.since || now;
+    if (c.kind === 'sometimes') return from;
+    for (let i = idx(from); i <= idx(now); i++) { const y = fromIdx(i); if (catUsed(c, y) > 0) return y; }
+    return null;
   };
+  const catMonth = (c, ym) => {
+    const st = potStart(c), plan = view(ym).cat.find(x => x.id === c.id)?.amt || 0, used = catUsed(c, ym);
+    let carry = 0;
+    if (st && st < ym) for (let i = idx(st); i < idx(ym); i++) { const y = fromIdx(i); carry += (view(y).cat.find(x => x.id === c.id)?.amt || 0) - catUsed(c, y); }
+    return { plan, used, carry, avail: carry + plan, left: carry + plan - used, tracking: !!st && st <= ym };
+  };
+  const pot = (c, ym) => catMonth(c, ym).left;
+
+  // Money taken out of a saving this month (logged with "Use money")
+  const usesOf = (sid, ym) => (base(ym).m.uses?.[sid] || []);
 
   // Savings balance at the end of a month: entered balance + monthly deposits + equb payouts + interest
   const balMemo = {};
@@ -287,7 +307,7 @@ export function engine(docs) {
     if (ym < from) return (balMemo[key] = s.balance || 0);
     const prev = ym === from ? (s.balance || 0) : balance(s, shift(ym, -1));
     const v = view(ym), amt = v.sav.find(x => x.id === s.id)?.amt || 0, pots = sum(v.eqIn.filter(q => q.to === s.id), q => q.pot);
-    const out = sum(withdrawals(s.id, ym), x => x.amt);
+    const out = sum(withdrawals(s.id, ym), x => x.amt) + sum(usesOf(s.id, ym), x => x.amt);
     return (balMemo[key] = prev * (1 + (s.rate || 0) / 1200) + amt + pots - out);
   };
   const target = s => (skind(s) === 'emergency' ? Math.round((s.emergency || 3) * view(now).essentials / 1000) * 1000 : s.target || 0);
@@ -345,5 +365,5 @@ export function engine(docs) {
     };
   };
 
-  return { list, settings, r, now, view, base, balance, target, goalETA, forecast, events, year, itemRate, priceAt, lastPrice, tpl, loans, savings, salaries, cats, equbs, spends, spendByMonth, actual, buckets, bucketLabel, pot, realAvg, loggedMonths, loanEnd, share, keys, ecLabel, netOf, bills, asbeza, hidden, onces, withdrawals };
+  return { list, settings, r, now, view, base, balance, target, goalETA, forecast, events, year, itemRate, priceAt, lastPrice, tpl, loans, savings, salaries, cats, equbs, spends, spendByMonth, actual, buckets, bucketLabel, pot, realAvg, loggedMonths, loanEnd, share, keys, ecLabel, netOf, bills, asbeza, hidden, onces, withdrawals, usesOf, catMonth };
 }

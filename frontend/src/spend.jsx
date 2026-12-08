@@ -44,7 +44,7 @@ export function Spend({ E, V, ym, open, put, me, toast }) {
       {buckets.length ? buckets.sort((a, b) => b.act - a.act || b.plan - a.plan).map(b => { const over = b.plan > 0 && b.act > b.plan; return <div className="it" key={b.key}><Badge n={iconOf(b.key, E)} tone={over ? 'bad' : ''} />
         <div className="gr"><div className="l"><span>{b.label}</span><b className={over ? 'neg' : ''}>{f(b.act)}<small className="of"> / {b.plan ? f(b.plan) : 'no plan'}</small></b></div>
           <div className="bar"><i className={over ? 'bad' : ''} style={{ width: Math.min(100, b.plan ? pc(b.act, b.plan) : b.act ? 100 : 0) + '%' }} /></div>
-          {b.kind === 'sometimes' && <small className="pot">Pot left: {f(E.pot(E.cats.find(c => 'cat:' + c.id === b.key), ym))} ETB</small>}</div></div>; })
+          {b.key.startsWith('cat:') && (() => { const cm = E.catMonth(E.cats.find(c => 'cat:' + c.id === b.key), ym); return cm.carry ? <small className="pot">{cm.carry > 0 ? '+' : '−'}{f(Math.abs(cm.carry))} from last month · {f(cm.left)} left</small> : null; })()}</div></div>; })
         : <Empty ic="pie">Set up your costs and categories in Budget to compare.</Empty>}
     </Card>
 
@@ -60,10 +60,10 @@ export function Spend({ E, V, ym, open, put, me, toast }) {
 const SpendRow = ({ s, E, open }) => <Row ic={iconOf(s.bucket, E)} onClick={() => open('spend', s)} right={<b>{f(s.amount)}</b>}>
   <span className="tx">{s.note || E.bucketLabel(s.bucket)}<small>{s.note ? E.bucketLabel(s.bucket) + ' · ' : ''}{s.by}{s.gid ? ' · from the list' : ''}</small></span></Row>;
 
-export function SpendSheet({ E, put, del, close, toast, me, s }) {
+export function SpendSheet({ E, put, del, close, toast, me, s, preset }) {
   const [amount, setAmount] = useState(s?.amount ?? null);
   const [date, setDate] = useState(s?.date || todayISO());
-  const [bucket, setBucket] = useState(() => { const b = s?.bucket || localStorage.getItem('kf_lastb') || 'Asbeza'; return b === 'Groceries' ? 'Asbeza' : b; });
+  const [bucket, setBucket] = useState(() => { const b = s?.bucket || preset || localStorage.getItem('kf_lastb') || 'Asbeza'; return b === 'Groceries' ? 'Asbeza' : b; });
   const [note, setNote] = useState(s?.note || '');
   const [by, setBy] = useState(s?.by || me.role);
   const [k, setK] = useState(0);
