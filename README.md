@@ -96,3 +96,6 @@ Open the site on each phone → "Add to Home Screen". Open it once online before
 ## v15
 - Asbeza **birr items** can be paid in parts: "Paid 200 of 600 · 400 left" with the half tick, like kg items. "Pay the rest" / "Add X ETB".
 - **"That's all, we don't need the rest"** finishes an item that was bought for less than planned (birr or kg); the rest no longer counts as "still to buy". "Put the rest back on the list" undoes it.
+
+## v15.1
+- Fixes the v15 build error (extra `};` in `frontend/src/calc.js`).

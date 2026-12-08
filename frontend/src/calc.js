@@ -28,7 +28,6 @@ export const gStatus = g => {
   return { bs, birr, got, want, rest, closed, under: closed ? left : 0, done: bs.length > 0 && rest <= 0, part: bs.length > 0 && rest > 0,
     spent: sum(bs, b => buyAmt(b, g)), unlogged: sum(bs.filter(b => !b.sid), b => buyAmt(b, g)), restCost: bs.length ? (birr ? rest : rest * g.price) : gt(g) };
 };
-};
 export const f = n => Math.round(n || 0).toLocaleString();
 export const p2 = n => String(n).padStart(2, '0');
 export const nowYM = () => { const d = new Date(); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}`; };
