@@ -64,7 +64,7 @@ export default function App() {
   const nextPay = isNow && V.inc.sal.filter(s => !s.got && s.amt > 0).flatMap(s => s.dates.slice(0, 1).map(d => ({ ...s, day: d.day ?? 0, ec: d.ec }))).sort((a, b) => a.day - b.day)[0];
 
   // Spending this month (from the log)
-  const actual = sum(Object.values(E.actual(ym)));
+  const actual = E.spentIn(ym); // logged spending + bills/categories marked paid/used (one number everywhere)
   const spendPlan = sum(E.buckets(ym).filter(b => b.key !== 'Rent'), b => b.plan);
   const loggedToday = (E.spendByMonth[now] || []).some(s => s.date === todayISO());
   // Money free right now (this month): income that has arrived, minus 10%, minus what goes to savings/loans/equb, minus logged spending
@@ -73,7 +73,7 @@ export default function App() {
   const toCome = V.inc.sal.filter(s => !arrived(s) && s.amt > 0);
   // Money right now: what has come in (marked received, after 10%) minus what has gone out (logged spending + costs marked paid)
   const act = E.actual(ym), bks = E.buckets(ym);
-  const paidExtra = sum(bks.filter(b => m.paid[b.key]), b => Math.max(0, (m.paidAmt?.[b.key] ?? b.plan) - (act[b.key] || 0))); // ticked as paid but not logged
+  const paidExtra = 0; // already inside `actual` (spentIn)
   const isMove = x => x.key.startsWith('loan:') || x.key.startsWith('equb:') || x.saving;
   const paidLE = sum(V.payables.filter(x => x.paid && isMove(x)), x => x.paidAmt);
   const received = inSoFar * (1 - TITHE) + V.eqFree + V.covered; // + money from savings/extra income/other for one-time costs
@@ -82,7 +82,7 @@ export default function App() {
   // Still promised this month: savings, unpaid loans/equb, and what's left in each budget that isn't paid yet
   const unsaved = sum(V.payables.filter(x => !x.paid && x.saving), x => x.amt);
   const unpaidLE = sum(V.payables.filter(x => !x.paid && (x.key.startsWith('loan:') || x.key.startsWith('equb:'))), x => x.amt);
-  const stillBudgeted = sum(bks.filter(b => !m.paid[b.key]), b => Math.max(0, b.plan - (act[b.key] || 0)));
+  const stillBudgeted = sum(bks.filter(b => !m.paid[b.key]), b => Math.max(0, b.plan - E.usedOf(b.key, ym)));
   const promised = unsaved + unpaidLE + stillBudgeted;
   const coming = sum(toCome, s => s.amt) * (1 - TITHE);
   const endOfMonth = inHand + coming - promised;
@@ -249,7 +249,7 @@ function SettingsSheet({ E, put, close, toast, me, logout }) {
     <div className="who"><i className="av">{me.name[0].toUpperCase()}</i><span><b>{me.name}</b><small>{me.role === 'Kal' ? 'Husband' : 'Wife'} · this phone</small></span><button className="lnk" onClick={logout}>Switch person</button></div>
     <Toggle ic="bell" on={remind} onChange={setRemind} title="End-of-day spending reminder" sub="A notification if you haven't logged anything that day. Turn on reminders in To-do on each phone." />
     {remind && <Field label="Remind at (Addis Ababa time)"><Select value={at} onChange={setAt} options={['18:00', '19:00', '20:00', '20:30', '21:00', '21:30', '22:00', '23:00']} icon="clock" /></Field>}
-    <Field label="App version" hint="If this doesn't show the latest version after an update, close the app fully and open it again."><div className="inp ro"><b>v16</b><span className="sfx">Paid amounts</span></div></Field>
+    <Field label="App version" hint="If this doesn't show the latest version after an update, close the app fully and open it again."><div className="inp ro"><b>v17</b><span className="sfx">Spend in sync</span></div></Field>
     <Field label="Expected yearly inflation" hint="Used to grow market-priced costs in future months. Ethiopia's official rate was 14.9% in Sep 2026. Shared with both phones.">
       <Money plain value={infl} onChange={setInfl} suffix="% / yr" />
     </Field>

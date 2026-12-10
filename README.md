@@ -102,3 +102,6 @@ Open the site on each phone → "Add to Home Screen". Open it once online before
 
 ## v16
 - **Mark paid** (bills) and **Mark all used** (every-month categories) now open a small screen: **Paid in full (X)** in one tap, or type a different amount. The chip shows "✓ Paid 900" or "✓ Paid 300 of 350"; tap it to change or choose "Not paid".
+
+## v17
+- **Spend log and paid/used are one number.** Spending logged in Spend for a bill or category shows on it ("Used 60 of 1,800"). "Paid in full" / a total amount includes what was already logged (no double counting). Home, Budget, Spend and the year summary all use the same amount.

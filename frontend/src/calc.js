@@ -207,6 +207,10 @@ export function engine(docs) {
     return { amt: ch.amount };
   };
 
+  // One number for "how much of this was paid/used this month", shared by every screen:
+  // everything logged in Spend for it, or the amount you marked as paid/used if that's more.
+  const usedIn = (m, ym, key, plan) => { const a = actual(ym)[key] || 0; return m.paid?.[key] ? Math.max(a, m.paidAmt?.[key] ?? plan) : a; };
+
   const viewMemo = {};
   const view = ym => {
     if (viewMemo[ym]) return viewMemo[ym];
@@ -251,7 +255,7 @@ export function engine(docs) {
       ...cat.filter(c => c.kind !== 'sometimes' && c.amt > 0).map(c => ({ key: 'cat:' + c.id, name: c.name, amt: c.amt })),
       ...sav.filter(x => x.amt > 0).map(x => ({ key: 'sav:' + x.id, name: x.name, amt: x.amt, saving: true })),
       ...oc.map(o => ({ key: 'once:' + o.id, name: o.name, amt: o.amount, once: true })),
-    ].map(x => ({ ...x, paid: !!m.paid[x.key], paidAmt: m.paid[x.key] ? (m.paidAmt?.[x.key] ?? x.amt) : 0 }));
+    ].map(x => { const used = usedIn(m, ym, x.key, x.amt); return { ...x, paid: !!m.paid[x.key], used, paidAmt: m.paid[x.key] ? used : 0 }; });
     return (viewMemo[ym] = { ym, ...b, m, inc, total: inc.total, tithe, net, loans: activeLoans, payables, unpaid: sum(payables.filter(x => !x.paid), x => x.amt), eq, eqIn, eqFree, sav, cat, groc, budget, asb, bought, rows, spent, saved, essentials, oc, covered, left: net - spent + eqFree + covered, band, ahead: k });
   };
 
@@ -277,7 +281,7 @@ export function engine(docs) {
   const bucketLabel = key => key === 'Groceries' ? 'Asbeza' : key.startsWith('once:') ? (onces.find(o => 'once:' + o.id === key)?.name || 'One-time cost') : key.startsWith('bill:') ? (bills.find(b => b.key === key)?.name || 'Removed bill') : key === 'other' ? 'Other' : key.startsWith('cat:') ? (cats.find(c => 'cat:' + c.id === key)?.name || 'Removed category') : key;
 
   // How much of a category was used in a month: what you logged in Spend, or the amount you marked as used/paid
-  const catUsed = (c, y) => { const v = view(y), a = actual(y)['cat:' + c.id] || 0; return v.m.paid['cat:' + c.id] ? Math.max(a, v.m.paidAmt?.['cat:' + c.id] ?? (v.cat.find(x => x.id === c.id)?.amt || 0)) : a; };
+  const catUsed = (c, y) => { const v = view(y); return usedIn(v.m, y, 'cat:' + c.id, v.cat.find(x => x.id === c.id)?.amt || 0); };
   // Leftovers roll into the next month. "Sometimes" categories roll from the start; every-month ones from the first month you track them.
   const potStart = c => {
     const from = c.since || now;
@@ -292,6 +296,9 @@ export function engine(docs) {
     return { plan, used, carry, avail: carry + plan, left: carry + plan - used, tracking: !!st && st <= ym };
   };
   const pot = (c, ym) => catMonth(c, ym).left;
+  const usedOf = (key, ym) => { const v = view(ym), plan = buckets(ym).find(b => b.key === key)?.plan || 0; return usedIn(v.m, ym, key, plan); };
+  // Total spent in a month: each bill/category/asbeza line at its "used" amount, plus anything logged elsewhere
+  const spentIn = ym => { const a = actual(ym), bs = buckets(ym), keys = new Set(bs.map(b => b.key)); return sum(bs, b => usedOf(b.key, ym)) + sum(Object.keys(a).filter(k => !keys.has(k)), k => a[k]); };
 
   // Money taken out of a saving this month (logged with "Use money")
   const usesOf = (sid, ym) => (base(ym).m.uses?.[sid] || []);
@@ -348,7 +355,8 @@ export function engine(docs) {
   const year = y => {
     const ms = Array.from({ length: 12 }, (_, i) => `${y}-${p2(i + 1)}`).map(ym => {
       const v = view(ym), a = actual(ym);
-      return { ym, v, act: a, actTotal: sum(Object.values(a)), future: ym > now, logged: (spendByMonth[ym] || []).length };
+      const used = Object.fromEntries([...new Set([...Object.keys(a), ...buckets(ym).map(b => b.key)])].map(k => [k, usedOf(k, ym)]).filter(([, x]) => x > 0));
+      return { ym, v, act: used, actTotal: spentIn(ym), future: ym > now, logged: (spendByMonth[ym] || []).length + Object.values(v.m.paid || {}).filter(Boolean).length };
     });
     const by = {};
     ms.forEach(({ v, act, future }) => {
@@ -364,5 +372,5 @@ export function engine(docs) {
     };
   };
 
-  return { list, settings, r, now, view, base, balance, target, goalETA, forecast, events, year, itemRate, priceAt, lastPrice, tpl, loans, savings, salaries, cats, equbs, spends, spendByMonth, actual, buckets, bucketLabel, pot, realAvg, loggedMonths, loanEnd, share, keys, ecLabel, netOf, bills, asbeza, hidden, onces, withdrawals, usesOf, catMonth };
+  return { list, settings, r, now, view, base, balance, target, goalETA, forecast, events, year, itemRate, priceAt, lastPrice, tpl, loans, savings, salaries, cats, equbs, spends, spendByMonth, actual, buckets, bucketLabel, pot, realAvg, loggedMonths, loanEnd, share, keys, ecLabel, netOf, bills, asbeza, hidden, onces, withdrawals, usesOf, catMonth, usedOf, spentIn };
 }

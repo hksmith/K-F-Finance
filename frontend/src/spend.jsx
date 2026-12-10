@@ -20,8 +20,9 @@ export function Spend({ E, V, ym, open, put, me, toast }) {
   const t = todayISO(), isNow = ym === E.now;
   const today = list.filter(s => s.date === t);
   const act = E.actual(ym);
-  const buckets = E.buckets(ym).map(b => ({ ...b, act: act[b.key] || 0 })).filter(b => b.act > 0 || (b.plan > 0 && b.key !== 'Rent'));
-  const total = sum(Object.values(act)), plan = sum(buckets, b => b.plan);
+  // used = logged in Spend, or the amount marked paid/used in Budget if more (same number everywhere)
+  const buckets = E.buckets(ym).map(b => ({ ...b, act: E.usedOf(b.key, ym), marked: !!V.m.paid[b.key] })).filter(b => b.act > 0 || (b.plan > 0 && b.key !== 'Rent'));
+  const total = E.spentIn(ym), plan = sum(buckets, b => b.plan);
   const day = isNow ? new Date().getDate() : daysIn(ym), dim = daysIn(ym);
   const pace = isNow && day > 2 ? total / day * dim : null;
   const days = [...new Set(list.map(s => s.date))];
@@ -42,7 +43,7 @@ export function Spend({ E, V, ym, open, put, me, toast }) {
       <div className="meter one"><i className={total > plan ? 'bad' : ''} style={{ width: Math.min(100, pc(total, plan)) + '%' }} /></div>
       {pace != null && <p className={'hint ' + (pace > plan ? 'warn' : 'ok')}><I n="trend" s={16} />Day {day} of {dim}. At this pace you'll spend about <b>{f(pace)} ETB</b> this month{pace > plan ? `, ${f(pace - plan)} over plan.` : ', within plan.'}</p>}
       {buckets.length ? buckets.sort((a, b) => b.act - a.act || b.plan - a.plan).map(b => { const over = b.plan > 0 && b.act > b.plan; return <div className="it" key={b.key}><Badge n={iconOf(b.key, E)} tone={over ? 'bad' : ''} />
-        <div className="gr"><div className="l"><span>{b.label}</span><b className={over ? 'neg' : ''}>{f(b.act)}<small className="of"> / {b.plan ? f(b.plan) : 'no plan'}</small></b></div>
+        <div className="gr"><div className="l"><span>{b.label}{b.marked && <em className="mk"> ✓ {b.key.startsWith('cat:') ? 'used' : 'paid'}</em>}</span><b className={over ? 'neg' : ''}>{f(b.act)}<small className="of"> / {b.plan ? f(b.plan) : 'no plan'}</small></b></div>
           <div className="bar"><i className={over ? 'bad' : ''} style={{ width: Math.min(100, b.plan ? pc(b.act, b.plan) : b.act ? 100 : 0) + '%' }} /></div>
           {b.key.startsWith('cat:') && (() => { const cm = E.catMonth(E.cats.find(c => 'cat:' + c.id === b.key), ym); return cm.carry ? <small className="pot">{cm.carry > 0 ? '+' : '−'}{f(Math.abs(cm.carry))} from last month · {f(cm.left)} left</small> : null; })()}</div></div>; })
         : <Empty ic="pie">Set up your costs and categories in Budget to compare.</Empty>}
