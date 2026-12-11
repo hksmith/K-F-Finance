@@ -55,7 +55,8 @@ export default function App() {
   const now = E.now, isNow = ym === now;
   const other = me.role === 'Kal' ? 'Fom' : 'Kal';
   const who = whoSel === 'mine' ? me.role : other;
-  const todos = E.list('todo').filter(t => t.to === who).sort((a, b) => !!a.done - !!b.done || (a.remindAt || 9e15) - (b.remindAt || 9e15));
+  const made = t => t.at || parseInt(String(t.id).slice(-8), 36) || 0; // when it was created (older tasks: read from their id)
+  const todos = E.list('todo').filter(t => t.to === who).sort((a, b) => !!a.done - !!b.done || made(b) - made(a));
   const TABS = [['home', 'home', 'Home'], ['budget', 'wallet', 'Budget'], ['spend', 'plus', 'Spend'], ['insights', 'trend', 'Insights'], ['todo', 'tasks', 'To-do']];
   const ctx = { E, V, m, ym, setM, put, del, close, toast, me, other, open };
 
@@ -232,7 +233,7 @@ function TodoSheet({ put, del, close, me, other, t, who }) {
   const [text, setText] = useState(t?.text || '');
   const [to, setTo] = useState(t?.to || who);
   const [at, setAt] = useState(() => { if (!t?.remindAt) return ''; const d = new Date(t.remindAt); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); });
-  const save = () => { put('todo', t?.id || uid(), { text: text.trim(), by: t?.by || me.role, to, remindAt: at ? new Date(at).getTime() : null, done: t?.done || false }); close(); };
+  const save = () => { put('todo', t?.id || uid(), { text: text.trim(), by: t?.by || me.role, to, remindAt: at ? new Date(at).getTime() : null, done: t?.done || false, at: t?.at || Date.now() }); close(); };
   return <Sheet open title={t ? 'Edit task' : 'New task'} onClose={close} foot={<Foot onDel={t ? () => { del('todo', t.id); close(); } : null} save={save} ok={text.trim()} />}>
     <Field label="What needs doing?"><Text value={text} onChange={setText} placeholder="e.g. Pay the electricity bill" icon="tasks" autoFocus={!t} /></Field>
     <Field label="For"><Seg value={to} onChange={setTo} options={[[me.role, 'Me'], [other, other]]} /></Field>

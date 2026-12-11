@@ -366,24 +366,24 @@ export function OnceSheet({ E, ym, put, del, close, toast, o }) {
   </Sheet>;
 }
 
-// Change how much was paid (bills) or used (every-month categories)
+// Change how much was paid (bills) or used (every-month categories).
+// What you enter here is added on top of what's logged in Spend: total = Spend log + paid here.
 export function PaidSheet({ E, m, ym, setM, close, toast, k, plan, name }) {
-  const isCat = k.startsWith('cat:'), was = !!m.paid[k];
-  const logged = E.actual(ym)[k] || 0; // what you logged in Spend for this, this month
-  const [amt, setAmt] = useState(was ? m.paidAmt?.[k] ?? Math.max(plan, logged) : null);
-  const set = a => { const pa = { ...(m.paidAmt || {}) }; if (a === plan) delete pa[k]; else pa[k] = a || 0; setM({ paid: { ...m.paid, [k]: true }, paidAmt: pa }); };
-  const full = () => { set(Math.max(plan, logged)); toast(`${name}: ${isCat ? 'used' : 'paid'} in full`); close(); };
-  const save = () => { set(Math.max(amt, logged)); toast(`${name}: ${isCat ? 'used' : 'paid'} ${f(Math.max(amt, logged))}`); close(); };
-  const unmark = () => { const { [k]: _, ...pa } = m.paidAmt || {}; setM({ paid: { ...m.paid, [k]: false }, paidAmt: pa }); toast(logged ? `${name}: back to what's logged (${f(logged)})` : `${name}: not ${isCat ? 'used' : 'paid'}`); close(); };
-  const verb = isCat ? 'used' : 'paid';
-  return <Sheet open title={name} onClose={close} foot={<>{was && <button className="alt" onClick={unmark}>{isCat ? 'Not used' : 'Not paid'}</button>}<button disabled={!(amt > 0)} onClick={save}>Save {amt > 0 ? f(Math.max(amt, logged)) : ''}</button></>}>
-    <div className="calc">Planned this month: <b>{f(plan)} ETB</b>{logged > 0 ? <><br />Already logged in Spend: <b>{f(logged)} ETB</b></> : null}{was ? <><br />Marked {verb}: <b>{f(Math.max(m.paidAmt?.[k] ?? plan, logged))}</b></> : null}</div>
-    <button type="button" className={'wide fullbtn' + (was && (m.paidAmt?.[k] ?? plan) === plan ? ' on' : '')} onClick={full}><I n="check" s={18} />{isCat ? `Used it all (${f(Math.max(plan, logged))})` : `Paid in full (${f(Math.max(plan, logged))})`}</button>
+  const isCat = k.startsWith('cat:'), was = !!m.paid[k], verb = isCat ? 'used' : 'paid';
+  const logged = E.actual(ym)[k] || 0; // already logged in Spend for this, this month
+  const [amt, setAmt] = useState(was ? m.paidAmt?.[k] ?? Math.max(0, plan - logged) : null);
+  const total = logged + (amt || 0);
+  const set = a => { const pa = { ...(m.paidAmt || {}) }; if (a == null) delete pa[k]; else pa[k] = a; setM({ paid: { ...m.paid, [k]: true }, paidAmt: pa }); };
+  const full = () => { set(null); toast(`${name}: ${verb} in full`); close(); };
+  const save = () => { set(amt); toast(`${name}: ${f(total)} ${verb} in total`); close(); };
+  const unmark = () => { const { [k]: _, ...pa } = m.paidAmt || {}; setM({ paid: { ...m.paid, [k]: false }, paidAmt: pa }); toast(logged ? `${name}: back to what's logged (${f(logged)})` : `${name}: not ${verb}`); close(); };
+  return <Sheet open title={name} onClose={close} foot={<>{was && <button className="alt" onClick={unmark}>{isCat ? 'Not used' : 'Not paid'}</button>}<button disabled={!(amt > 0)} onClick={save}>Save{amt > 0 ? ` · total ${f(total)}` : ''}</button></>}>
+    <div className="calc">Planned this month: <b>{f(plan)} ETB</b>{logged > 0 ? <><br />Logged in Spend: <b>{f(logged)} ETB</b></> : null}{was ? <><br />Marked {verb} here: <b>{f(m.paidAmt?.[k] ?? Math.max(0, plan - logged))} ETB</b></> : null}{logged > 0 || was ? <><br />Total {verb} this month: <b>{f(E.usedOf(k, ym))} ETB</b></> : null}</div>
+    <button type="button" className={'wide fullbtn' + (was && m.paidAmt?.[k] === undefined ? ' on' : '')} onClick={full}><I n="check" s={18} />{isCat ? 'Used it all' : 'Paid in full'} ({f(Math.max(plan, logged))})</button>
     <div className="orl"><span>or</span></div>
-    <Field label={isCat ? 'Total we used this month' : 'Total we paid this month'} hint={logged > 0 ? `Includes the ${f(logged)} already logged in Spend.` : null}><Money value={amt} onChange={setAmt} placeholder={f(plan)} /></Field>
-    {amt > 0 && amt < logged && <small className="foot err">You already logged {f(logged)} in Spend, so the total can't be less than that.</small>}
-    {amt > 0 && amt >= logged && amt !== plan && <div className={'calc ' + (amt < plan ? 'ok' : '')}>{amt < plan ? `${f(plan - amt)} ETB less than planned${isCat ? ' — it moves to next month.' : ' — it stays free this month.'}` : `${f(amt - plan)} ETB more than planned.`}</div>}
-    <small className="foot">This is the same number as in Spend: adding spending there for {name} counts here too.</small>
+    <Field label={isCat ? 'Used here, on top of Spend' : 'Paid here, on top of Spend'} hint={logged > 0 ? `The ${f(logged)} in Spend stays. What you enter here is added to it.` : null}><Money value={amt} onChange={setAmt} placeholder={f(Math.max(0, plan - logged))} /></Field>
+    {amt > 0 && total !== plan && <div className={'calc ' + (total < plan ? 'ok' : '')}>Total {verb}: {f(total)} ETB. {total < plan ? `${f(plan - total)} ETB less than planned${isCat ? ', it moves to next month.' : ', it stays free this month.'}` : `${f(total - plan)} ETB more than planned.`}</div>}
+    <small className="foot">Spend and this screen add up to one number, the same on every screen.</small>
   </Sheet>;
 }
 

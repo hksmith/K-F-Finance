@@ -208,8 +208,9 @@ export function engine(docs) {
   };
 
   // One number for "how much of this was paid/used this month", shared by every screen:
-  // everything logged in Spend for it, or the amount you marked as paid/used if that's more.
-  const usedIn = (m, ym, key, plan) => { const a = actual(ym)[key] || 0; return m.paid?.[key] ? Math.max(a, m.paidAmt?.[key] ?? plan) : a; };
+  // everything logged in Spend for it PLUS the amount marked as paid/used in the cost list (they add up).
+  // "Paid in full" (no amount saved) tops it up to the plan, so full never double counts.
+  const usedIn = (m, ym, key, plan) => { const a = actual(ym)[key] || 0; return a + (m.paid?.[key] ? (m.paidAmt?.[key] ?? Math.max(0, plan - a)) : 0); };
 
   const viewMemo = {};
   const view = ym => {
